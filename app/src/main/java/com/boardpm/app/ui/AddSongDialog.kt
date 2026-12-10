@@ -47,6 +47,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.boardpm.app.data.NewSongInput
 import com.boardpm.app.model.Song
+import java.io.File
 
 private val DialogBg = Color(0xFF0E0E0E)
 private val DialogPanel = Color(0xFF141414)
@@ -58,18 +59,20 @@ private val DialogError = Color(0xFFFF5252)
 @Composable
 fun AddSongDialog(
     onDismiss: () -> Unit,
-    onSave: (NewSongInput) -> Result<Song>
+    onSave: (NewSongInput) -> Result<Song>,
+    initialSong: Song? = null
 ) {
     val context = LocalContext.current
 
-    var name by remember { mutableStateOf("") }
-    var artist by remember { mutableStateOf("") }
-    var album by remember { mutableStateOf("") }
-    var chords by remember { mutableStateOf("") }
-    var rhythm by remember { mutableStateOf("4/4") }
-    var bpmText by remember { mutableStateOf("120") }
-    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var name by remember(initialSong?.id) { mutableStateOf(initialSong?.name.orEmpty()) }
+    var artist by remember(initialSong?.id) { mutableStateOf(initialSong?.artist.orEmpty()) }
+    var album by remember(initialSong?.id) { mutableStateOf(initialSong?.album.orEmpty()) }
+    var chords by remember(initialSong?.id) { mutableStateOf(initialSong?.chords.orEmpty()) }
+    var tonalidad by remember(initialSong?.id) { mutableStateOf(initialSong?.tonalidad.orEmpty()) }
+    var rhythm by remember(initialSong?.id) { mutableStateOf(initialSong?.rhythm ?: "4/4") }
+    var bpmText by remember(initialSong?.id) { mutableStateOf((initialSong?.bpm ?: 120).toString()) }
+    var selectedImageUri by remember(initialSong?.id) { mutableStateOf<Uri?>(null) }
+    var errorMessage by remember(initialSong?.id) { mutableStateOf<String?>(null) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -79,8 +82,12 @@ fun AddSongDialog(
         }
     }
 
-    val previewBitmap = remember(selectedImageUri) {
-        selectedImageUri?.let { decodeSampledUriBitmap(context, it, reqSizePx = 256) }
+    val previewBitmap = remember(selectedImageUri, initialSong?.coverFile?.absolutePath) {
+        when {
+            selectedImageUri != null -> decodeSampledUriBitmap(context, selectedImageUri!!, reqSizePx = 256)
+            initialSong?.coverFile != null -> decodeSampledFileBitmap(initialSong.coverFile, reqSizePx = 256)
+            else -> null
+        }
     }
 
     Dialog(
@@ -97,7 +104,7 @@ fun AddSongDialog(
                 .verticalScroll(rememberScrollState())
         ) {
             Text(
-                text = "Agregar canción",
+                text = if (initialSong == null) "Agregar canción" else "Editar canción",
                 color = DialogText,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
@@ -140,6 +147,15 @@ fun AddSongDialog(
                 value = chords,
                 onValueChange = { chords = it },
                 placeholder = "Ej: Am - F - C - G"
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            EditorField(
+                label = "Tonalidad",
+                value = tonalidad,
+                onValueChange = { tonalidad = it },
+                placeholder = "Ej: Am, C, G#m"
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -215,7 +231,11 @@ fun AddSongDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (selectedImageUri == null) "Seleccionar imagen" else "Cambiar imagen",
+                            text = if (selectedImageUri == null && initialSong?.coverFile == null) {
+                                "Seleccionar imagen"
+                            } else {
+                                "Cambiar imagen"
+                            },
                             color = DialogText,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
@@ -279,6 +299,7 @@ fun AddSongDialog(
                                     artist = artist.trim(),
                                     album = album.trim(),
                                     chords = chords.trim(),
+                                    tonalidad = tonalidad.trim(),
                                     rhythm = trimmedRhythm,
                                     bpm = parsedBpm,
                                     coverExtension = ext,
@@ -363,6 +384,23 @@ private fun mimeToExtension(mimeType: String?): String = when (mimeType?.lowerca
     "image/png" -> "png"
     "image/webp" -> "webp"
     else -> "jpg"
+}
+
+private fun decodeSampledFileBitmap(file: File, reqSizePx: Int): Bitmap? {
+    if (!file.isFile) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    var inSampleSize = 1
+    while (bounds.outWidth / inSampleSize > reqSizePx * 2 &&
+        bounds.outHeight / inSampleSize > reqSizePx * 2
+    ) {
+        inSampleSize *= 2
+    }
+
+    val options = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
+    return BitmapFactory.decodeFile(file.absolutePath, options)
 }
 
 private fun decodeSampledUriBitmap(context: Context, uri: Uri, reqSizePx: Int): Bitmap? {

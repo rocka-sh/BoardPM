@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.boardpm.app.audio.MetronomeEngine
 import com.boardpm.app.data.FileSongRepository
+import com.boardpm.app.model.Song
 import com.boardpm.app.model.TrackSortMode
 import com.boardpm.app.ui.AddSongDialog
 import com.boardpm.app.ui.LineaViewerOverlay
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             var showAddDialog by remember { mutableStateOf(false) }
+            var editingSong by remember { mutableStateOf<Song?>(null) }
             var showLineaOverlay by remember { mutableStateOf(false) }
             var showTracksOverlay by remember { mutableStateOf(false) }
             var trackSortMode by remember { mutableStateOf(TrackSortMode.ARTIST_ALBUM_ALPHA) }
@@ -75,6 +77,8 @@ class MainActivity : ComponentActivity() {
                             viewModel.selectSong(songId)
                             showTracksOverlay = false
                         },
+                        onEditSong = { song -> editingSong = song },
+                        onDeleteSong = { song -> viewModel.deleteSong(song.id) },
                         onClose = { showTracksOverlay = false }
                     )
                 }
@@ -84,6 +88,15 @@ class MainActivity : ComponentActivity() {
                 AddSongDialog(
                     onDismiss = { showAddDialog = false },
                     onSave = viewModel::addSong
+                )
+            }
+
+            val songBeingEdited = editingSong
+            if (songBeingEdited != null) {
+                AddSongDialog(
+                    initialSong = songBeingEdited,
+                    onDismiss = { editingSong = null },
+                    onSave = { input -> viewModel.updateSong(songBeingEdited.id, input) }
                 )
             }
         }

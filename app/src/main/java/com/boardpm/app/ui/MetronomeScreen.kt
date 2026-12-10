@@ -291,7 +291,7 @@ private fun TopSongSection(
             verticalAlignment = Alignment.Top
         ) {
             Column(
-                modifier = Modifier.weight(0.42f),
+                modifier = Modifier.weight(0.46f),
                 horizontalAlignment = Alignment.Start
             ) {
                 SongCover(
@@ -310,7 +310,7 @@ private fun TopSongSection(
                         .border(1.dp, BorderColor)
                         .semantics { contentDescription = "Abrir lista de pistas" }
                         .clickable(role = Role.Button, onClick = onOpenTracksClick)
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 13.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -322,38 +322,48 @@ private fun TopSongSection(
                 }
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column(
-                modifier = Modifier.weight(0.58f),
+                modifier = Modifier.weight(0.54f),
                 verticalArrangement = Arrangement.Top,
                 horizontalAlignment = Alignment.Start
             ) {
                 Text(
                     text = song.chords.ifBlank { "—" },
                     color = TextPrimary,
-                    fontSize = 22.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(3.dp))
+
+                Text(
+                    text = "tonalidad : ${song.tonalidad.ifBlank { "—" }}",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
                     text = "${song.rhythm} - ${song.bpm} BPM",
                     color = TextPrimary,
-                    fontSize = 26.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     repeat(song.beatsPerBar) { index ->
                         val lit = isPlaying && index == currentBeat
@@ -374,7 +384,7 @@ private fun TopSongSection(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Box(
                     modifier = Modifier

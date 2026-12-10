@@ -8,6 +8,7 @@ data class Song(
     val artist: String,
     val album: String = "",
     val chords: String,
+    val tonalidad: String = "",
     val rhythm: String,
     val bpm: Int,
     val directory: File,

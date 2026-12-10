@@ -9,6 +9,7 @@ data class NewSongInput(
     val artist: String,
     val album: String = "",
     val chords: String,
+    val tonalidad: String = "",
     val rhythm: String,
     val bpm: Int,
     val coverExtension: String? = null,
@@ -19,5 +20,7 @@ interface SongRepository {
     val songsRootPath: String
     fun loadSongs(): List<Song>
     fun createSong(input: NewSongInput): Song
+    fun updateSong(song: Song, input: NewSongInput): Song
+    fun deleteSong(song: Song)
     fun saveSongNotes(song: Song, content: String): File
 }

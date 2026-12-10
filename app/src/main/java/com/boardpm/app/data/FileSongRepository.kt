@@ -42,6 +42,7 @@ class FileSongRepository(
         val cleanArtist = input.artist.trim()
         val cleanAlbum = input.album.trim()
         val cleanChords = input.chords.trim()
+        val cleanTonalidad = input.tonalidad.trim()
         val cleanRhythm = input.rhythm.trim().ifBlank { "4/4" }
         val cleanBpm = input.bpm.coerceIn(Song.MIN_BPM, Song.MAX_BPM)
 
@@ -55,6 +56,7 @@ class FileSongRepository(
             artist = cleanArtist,
             album = cleanAlbum,
             chords = cleanChords,
+            tonalidad = cleanTonalidad,
             rhythm = cleanRhythm,
             bpm = cleanBpm
         )
@@ -68,11 +70,75 @@ class FileSongRepository(
             artist = cleanArtist,
             album = cleanAlbum,
             chords = cleanChords,
+            tonalidad = cleanTonalidad,
             rhythm = cleanRhythm,
             bpm = cleanBpm,
             directory = dir,
             coverFile = coverFile
         )
+    }
+
+    override fun updateSong(song: Song, input: NewSongInput): Song {
+        val dir = song.directory
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw IOException("No se pudo acceder a la carpeta: ${dir.absolutePath}")
+        }
+
+        val cleanName = input.name.trim().ifBlank { song.name }
+        val cleanArtist = input.artist.trim()
+        val cleanAlbum = input.album.trim()
+        val cleanChords = input.chords.trim()
+        val cleanTonalidad = input.tonalidad.trim()
+        val cleanRhythm = input.rhythm.trim().ifBlank { "4/4" }
+        val cleanBpm = input.bpm.coerceIn(Song.MIN_BPM, Song.MAX_BPM)
+
+        val dto = SongJsonDto(
+            name = cleanName,
+            artist = cleanArtist,
+            album = cleanAlbum,
+            chords = cleanChords,
+            tonalidad = cleanTonalidad,
+            rhythm = cleanRhythm,
+            bpm = cleanBpm
+        )
+        val jsonFile = File(dir, SONG_JSON_NAME).takeIf { it.isFile }
+            ?: dir.listFiles { file -> file.isFile && file.extension.equals("json", ignoreCase = true) }
+                ?.firstOrNull()
+            ?: File(dir, SONG_JSON_NAME)
+        jsonFile.writeText(gson.toJson(dto), Charsets.UTF_8)
+
+        val updatedCover = if (input.openCoverStream != null) {
+            val copied = copyCoverIfProvided(dir, input)
+            if (copied != null) {
+                // Remove old cover file if its filename/extension differs so findCoverImage stays deterministic.
+                val previous = song.coverFile
+                if (previous != null && previous.absolutePath != copied.absolutePath) {
+                    previous.delete()
+                }
+                copied
+            } else {
+                song.coverFile
+            }
+        } else {
+            song.coverFile
+        }
+
+        return song.copy(
+            name = cleanName,
+            artist = cleanArtist,
+            album = cleanAlbum,
+            chords = cleanChords,
+            tonalidad = cleanTonalidad,
+            rhythm = cleanRhythm,
+            bpm = cleanBpm,
+            coverFile = updatedCover
+        )
+    }
+
+    override fun deleteSong(song: Song) {
+        if (song.directory.exists() && !song.directory.deleteRecursively()) {
+            throw IOException("No se pudo eliminar la carpeta: ${song.directory.absolutePath}")
+        }
     }
 
     override fun saveSongNotes(song: Song, content: String): File {
@@ -151,6 +217,7 @@ class FileSongRepository(
             artist = dto.artist.orEmpty().trim(),
             album = dto.album.orEmpty().trim(),
             chords = dto.chords.orEmpty().trim(),
+            tonalidad = dto.tonalidad.orEmpty().trim(),
             rhythm = dto.rhythm?.takeIf { it.isNotBlank() }?.trim() ?: "4/4",
             bpm = (dto.bpm ?: 120).coerceIn(Song.MIN_BPM, Song.MAX_BPM),
             directory = dir,
@@ -186,6 +253,7 @@ class FileSongRepository(
                     artist = "Mi Banda",
                     album = "Ensayos Vol. 1",
                     chords = "Am - F - C - G",
+                    tonalidad = "Am",
                     rhythm = "4/4",
                     bpm = 120
                 ),
@@ -212,6 +280,7 @@ class FileSongRepository(
                     artist = "Mi Banda",
                     album = "",
                     chords = "Em - C - G - D",
+                    tonalidad = "Em",
                     rhythm = "3/4",
                     bpm = 96
                 ),
@@ -241,6 +310,7 @@ class FileSongRepository(
         val artist: String? = null,
         val album: String? = null,
         val chords: String? = null,
+        val tonalidad: String? = null,
         val rhythm: String? = null,
         val bpm: Int? = null
     )

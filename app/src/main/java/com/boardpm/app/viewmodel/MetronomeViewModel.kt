@@ -91,6 +91,56 @@ class MetronomeViewModel(
         }
     }
 
+    fun updateSong(songId: String, input: NewSongInput): Result<Song> {
+        val state = _uiState.value
+        val existing = state.songs.firstOrNull { it.id == songId }
+            ?: return Result.failure(IllegalArgumentException("Canción no encontrada"))
+
+        return runCatching {
+            val updatedSong = repository.updateSong(existing, input)
+            var updatedActiveTempo = false
+            _uiState.update { current ->
+                val idx = current.songs.indexOfFirst { it.id == songId }
+                if (idx < 0) return@update current
+                val updatedSongs = current.songs.toMutableList().apply {
+                    this[idx] = updatedSong
+                }
+                updatedActiveTempo = current.isPlaying && idx == current.currentIndex
+                current.copy(songs = updatedSongs)
+            }
+            if (updatedActiveTempo) {
+                clock.updateTempo(updatedSong.bpm, updatedSong.beatsPerBar)
+            }
+            updatedSong
+        }
+    }
+
+    fun deleteSong(songId: String): Result<Unit> {
+        val state = _uiState.value
+        val target = state.songs.firstOrNull { it.id == songId }
+            ?: return Result.failure(IllegalArgumentException("Canción no encontrada"))
+
+        return runCatching {
+            val activeId = state.currentSong?.id
+            if (activeId == songId && state.isPlaying) {
+                stopMetronome()
+            }
+            repository.deleteSong(target)
+            _uiState.update { current ->
+                val removedIndex = current.songs.indexOfFirst { it.id == songId }
+                if (removedIndex < 0) return@update current
+                val remaining = current.songs.filterNot { it.id == songId }
+                val newIndex = when {
+                    remaining.isEmpty() -> 0
+                    current.currentIndex == removedIndex -> removedIndex.coerceAtMost(remaining.lastIndex)
+                    current.currentIndex > removedIndex -> current.currentIndex - 1
+                    else -> current.currentIndex
+                }
+                current.copy(songs = remaining, currentIndex = newIndex)
+            }
+        }
+    }
+
     fun selectSong(songId: String) {
         val state = _uiState.value
         val targetIndex = state.songs.indexOfFirst { it.id == songId }

@@ -135,6 +135,7 @@ class BoardPmUnitTest {
                 artist = "Banda Norte",
                 album = "Disco Uno",
                 chords = "Dm - Bb - F - C",
+                tonalidad = "Dm",
                 rhythm = "4/4",
                 bpm = 132,
                 coverExtension = "png",
@@ -145,6 +146,7 @@ class BoardPmUnitTest {
         val created = firstResult.getOrThrow()
         assertEquals("cancion_nueva", created.id)
         assertEquals("Disco Uno", created.album)
+        assertEquals("Dm", created.tonalidad)
         assertTrue(File(created.directory, "song.json").isFile)
         assertNotNull(created.coverFile)
         assertEquals("cover.png", created.coverFile?.name)
@@ -168,6 +170,7 @@ class BoardPmUnitTest {
         val reloaded = repo.loadSongs()
         assertEquals(2, reloaded.size)
         assertEquals("Disco Uno", reloaded[0].album)
+        assertEquals("Dm", reloaded[0].tonalidad)
         assertEquals("cover.png", reloaded[0].coverFile?.name)
         assertEquals(132, reloaded[0].bpm)
         assertEquals("3/4", reloaded[1].rhythm)
@@ -298,6 +301,65 @@ class BoardPmUnitTest {
             listOf("alfa", "Creep", "Demo Riff", "Enter Sandman", "Nothing Else Matters", "zeta"),
             flatAlpha
         )
+    }
+
+    @Test
+    fun updateAndDeleteSongPersistChangesAndKeepPlaybackStateSafe() {
+        val root = tempFolder.newFolder("songs_edit_delete")
+        val dir1 = File(root, "01_primera").apply { mkdirs() }
+        File(dir1, "song.json").writeText(
+            """{"name":"Primera","artist":"Banda A","album":"Alb 1","chords":"C - G","rhythm":"4/4","bpm":100}"""
+        )
+        val notes1 = File(dir1, "linea.txt").apply { writeText("tab original") }
+        File(dir1, "cover.jpg").writeBytes(byteArrayOf(1, 2))
+
+        val dir2 = File(root, "02_segunda").apply { mkdirs() }
+        File(dir2, "song.json").writeText(
+            """{"name":"Segunda","artist":"Banda B","album":"Alb 2","chords":"Am - F","rhythm":"3/4","bpm":90}"""
+        )
+
+        val repo = FileSongRepository(root, seedSamplesIfEmpty = false)
+        val fakeClock = FakeClock()
+        val vm = MetronomeViewModel(repo, fakeClock)
+
+        // Play song 1, then edit its metadata and replace cover.jpg -> cover.png
+        vm.togglePlay()
+        val editRes = vm.updateSong(
+            "01_primera",
+            NewSongInput(
+                name = "Primera Editada",
+                artist = "Banda A+",
+                album = "Alb Nuevo",
+                chords = "D - A",
+                rhythm = "6/8",
+                bpm = 135,
+                coverExtension = "png",
+                openCoverStream = { ByteArrayInputStream(byteArrayOf(9, 8, 7)) }
+            )
+        )
+        assertTrue(editRes.isSuccess)
+        assertEquals("Primera Editada", vm.uiState.value.currentSong?.name)
+        assertEquals(135, fakeClock.lastBpm)
+        assertEquals(6, fakeClock.lastBeatsPerBar)
+        assertTrue(notes1.isFile)
+        assertEquals("tab original", notes1.readText())
+        assertFalse(File(dir1, "cover.jpg").exists())
+        assertTrue(File(dir1, "cover.png").isFile)
+
+        // Delete non-active song 2 -> song 1 keeps playing and stays selected
+        val del2 = vm.deleteSong("02_segunda")
+        assertTrue(del2.isSuccess)
+        assertFalse(dir2.exists())
+        assertEquals(1, vm.uiState.value.songs.size)
+        assertTrue(vm.uiState.value.isPlaying)
+        assertEquals("01_primera", vm.uiState.value.currentSong?.id)
+
+        // Delete active song 1 -> stops playback and removes directory
+        val del1 = vm.deleteSong("01_primera")
+        assertTrue(del1.isSuccess)
+        assertFalse(dir1.exists())
+        assertFalse(vm.uiState.value.isPlaying)
+        assertTrue(vm.uiState.value.songs.isEmpty())
     }
 
     private class FakeClock : MetronomeClock {
