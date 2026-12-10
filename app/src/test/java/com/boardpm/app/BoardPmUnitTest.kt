@@ -2,6 +2,7 @@ package com.boardpm.app
 
 import com.boardpm.app.audio.ClickSynth
 import com.boardpm.app.audio.MetronomeClock
+import com.boardpm.app.data.DeezerSongSearch
 import com.boardpm.app.data.FileSongRepository
 import com.boardpm.app.data.NewSongInput
 import com.boardpm.app.model.Song
@@ -360,6 +361,55 @@ class BoardPmUnitTest {
         assertFalse(dir1.exists())
         assertFalse(vm.uiState.value.isPlaying)
         assertTrue(vm.uiState.value.songs.isEmpty())
+    }
+
+    @Test
+    fun deezerParsingExtractsMetadataCoverAndValidBpm() {
+        val searchJson = """
+            {
+              "data": [
+                {
+                  "id": 3135556,
+                  "title": "Enter Sandman",
+                  "artist": { "name": "Metallica" },
+                  "album": {
+                    "title": "Metallica",
+                    "cover_big": "https://cdn.deezer.com/big.jpg",
+                    "cover_medium": "https://cdn.deezer.com/med.jpg"
+                  }
+                },
+                {
+                  "id": 999,
+                  "title": "Fallback Cover",
+                  "artist": { "name": "Band" },
+                  "album": {
+                    "title": "EP",
+                    "cover_medium": "https://cdn.deezer.com/med2.jpg"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val results = DeezerSongSearch.parseSearchResponse(searchJson)
+        assertEquals(2, results.size)
+        assertEquals("Enter Sandman", results[0].title)
+        assertEquals("Metallica", results[0].artist)
+        assertEquals("Metallica", results[0].album)
+        assertEquals("https://cdn.deezer.com/big.jpg", results[0].coverUrl)
+        assertEquals("https://cdn.deezer.com/med2.jpg", results[1].coverUrl)
+
+        val detailWithBpm = DeezerSongSearch.parseTrackDetails(
+            """{"id":3135556,"title":"Enter Sandman","bpm":123.4,"artist":{"name":"Metallica"},"album":{"title":"Metallica"}}"""
+        )
+        assertNotNull(detailWithBpm)
+        assertEquals(123, detailWithBpm?.bpm)
+
+        val detailZeroBpm = DeezerSongSearch.parseTrackDetails(
+            """{"id":999,"title":"No BPM","bpm":0,"artist":{"name":"Band"},"album":{"title":"EP"}}"""
+        )
+        assertNotNull(detailZeroBpm)
+        assertEquals(null, detailZeroBpm?.bpm)
     }
 
     private class FakeClock : MetronomeClock {

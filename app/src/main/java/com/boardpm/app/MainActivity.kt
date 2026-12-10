@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.boardpm.app.audio.MetronomeEngine
+import com.boardpm.app.data.DeezerSongSearch
 import com.boardpm.app.data.FileSongRepository
 import com.boardpm.app.model.Song
 import com.boardpm.app.model.TrackSortMode
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
 
         val songsDir = File(getExternalFilesDir(null) ?: filesDir, "songs")
         val repository = FileSongRepository(songsDir)
+        val searchService = DeezerSongSearch()
         val viewModel = ViewModelProvider(
             this,
             MetronomeViewModel.Factory(repository, MetronomeEngine())
@@ -82,22 +84,24 @@ class MainActivity : ComponentActivity() {
                         onClose = { showTracksOverlay = false }
                     )
                 }
-            }
 
-            if (showAddDialog) {
-                AddSongDialog(
-                    onDismiss = { showAddDialog = false },
-                    onSave = viewModel::addSong
-                )
-            }
+                if (showAddDialog) {
+                    AddSongDialog(
+                        searchService = searchService,
+                        onDismiss = { showAddDialog = false },
+                        onSave = viewModel::addSong
+                    )
+                }
 
-            val songBeingEdited = editingSong
-            if (songBeingEdited != null) {
-                AddSongDialog(
-                    initialSong = songBeingEdited,
-                    onDismiss = { editingSong = null },
-                    onSave = { input -> viewModel.updateSong(songBeingEdited.id, input) }
-                )
+                val songBeingEdited = editingSong
+                if (songBeingEdited != null) {
+                    AddSongDialog(
+                        initialSong = songBeingEdited,
+                        searchService = searchService,
+                        onDismiss = { editingSong = null },
+                        onSave = { input -> viewModel.updateSong(songBeingEdited.id, input) }
+                    )
+                }
             }
         }
     }
