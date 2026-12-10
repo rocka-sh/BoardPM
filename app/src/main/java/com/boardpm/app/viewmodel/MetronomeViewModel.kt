@@ -1,0 +1,99 @@
+package com.boardpm.app.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import com.boardpm.app.audio.MetronomeClock
+import com.boardpm.app.data.SongRepository
+import com.boardpm.app.model.MetronomeUiState
+import com.boardpm.app.model.Song
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+class MetronomeViewModel(
+    private val repository: SongRepository,
+    private val clock: MetronomeClock
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        MetronomeUiState(
+            songs = repository.loadSongs(),
+            currentIndex = 0,
+            isPlaying = false,
+            currentBeat = -1,
+            songsDirPath = repository.songsRootPath
+        )
+    )
+    val uiState: StateFlow<MetronomeUiState> = _uiState.asStateFlow()
+
+    fun togglePlay() {
+        val state = _uiState.value
+        val song = state.currentSong ?: return
+
+        if (state.isPlaying) {
+            stopMetronome()
+        } else {
+            _uiState.update { it.copy(isPlaying = true, currentBeat = 0) }
+            clock.start(song.bpm, song.beatsPerBar) { beat ->
+                _uiState.update { current ->
+                    if (current.isPlaying) current.copy(currentBeat = beat) else current
+                }
+            }
+        }
+    }
+
+    fun nextSong() {
+        val songs = _uiState.value.songs
+        if (songs.size <= 1) return
+        stopMetronome()
+        _uiState.update { it.copy(currentIndex = (it.currentIndex + 1) % songs.size) }
+    }
+
+    fun previousSong() {
+        val songs = _uiState.value.songs
+        if (songs.size <= 1) return
+        stopMetronome()
+        _uiState.update {
+            it.copy(currentIndex = (it.currentIndex - 1 + songs.size) % songs.size)
+        }
+    }
+
+    /** Updates BPM in RAM only; song.json on disk is left untouched. */
+    fun adjustBpm(delta: Int) {
+        val state = _uiState.value
+        val song = state.currentSong ?: return
+        val newBpm = (song.bpm + delta).coerceIn(Song.MIN_BPM, Song.MAX_BPM)
+        if (newBpm == song.bpm) return
+
+        val updatedSong = song.copy(bpm = newBpm)
+        val updatedSongs = state.songs.toMutableList().apply {
+            this[state.currentIndex] = updatedSong
+        }
+
+        _uiState.update { it.copy(songs = updatedSongs) }
+        if (state.isPlaying) {
+            clock.updateTempo(newBpm, updatedSong.beatsPerBar)
+        }
+    }
+
+    private fun stopMetronome() {
+        clock.stop()
+        _uiState.update { it.copy(isPlaying = false, currentBeat = -1) }
+    }
+
+    override fun onCleared() {
+        clock.release()
+        super.onCleared()
+    }
+
+    class Factory(
+        private val repository: SongRepository,
+        private val clock: MetronomeClock
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return MetronomeViewModel(repository, clock) as T
+        }
+    }
+}
