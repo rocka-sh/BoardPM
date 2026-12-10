@@ -4,6 +4,8 @@ import com.boardpm.app.model.Song
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import java.io.File
+import java.io.IOException
+import java.text.Normalizer
 
 class FileSongRepository(
     private val songsDir: File,
@@ -31,6 +33,103 @@ class FileSongRepository(
             .mapNotNull { dir -> parseSongDirectory(dir) }
     }
 
+    override fun createSong(input: NewSongInput): Song {
+        if (!songsDir.exists()) {
+            songsDir.mkdirs()
+        }
+
+        val cleanName = input.name.trim().ifBlank { "Nueva Canción" }
+        val cleanArtist = input.artist.trim()
+        val cleanAlbum = input.album.trim()
+        val cleanChords = input.chords.trim()
+        val cleanRhythm = input.rhythm.trim().ifBlank { "4/4" }
+        val cleanBpm = input.bpm.coerceIn(Song.MIN_BPM, Song.MAX_BPM)
+
+        val dir = nextAvailableSongDir(slugify(cleanName))
+        if (!dir.mkdirs() && !dir.isDirectory) {
+            throw IOException("No se pudo crear la carpeta de la canción: ${dir.absolutePath}")
+        }
+
+        val dto = SongJsonDto(
+            name = cleanName,
+            artist = cleanArtist,
+            album = cleanAlbum,
+            chords = cleanChords,
+            rhythm = cleanRhythm,
+            bpm = cleanBpm
+        )
+        File(dir, SONG_JSON_NAME).writeText(gson.toJson(dto), Charsets.UTF_8)
+
+        val coverFile = copyCoverIfProvided(dir, input)
+
+        return Song(
+            id = dir.name,
+            name = cleanName,
+            artist = cleanArtist,
+            album = cleanAlbum,
+            chords = cleanChords,
+            rhythm = cleanRhythm,
+            bpm = cleanBpm,
+            directory = dir,
+            coverFile = coverFile
+        )
+    }
+
+    override fun saveSongNotes(song: Song, content: String): File {
+        if (!song.directory.exists()) {
+            song.directory.mkdirs()
+        }
+        val targetFile = song.notesFile?.takeIf { it.isFile }
+            ?: findNotesFile(song.directory)
+            ?: File(song.directory, LINEA_TXT_NAME)
+        targetFile.writeText(content, Charsets.UTF_8)
+        return targetFile
+    }
+
+    private fun copyCoverIfProvided(dir: File, input: NewSongInput): File? {
+        val streamProvider = input.openCoverStream ?: return null
+        val ext = input.coverExtension
+            ?.lowercase()
+            ?.takeIf { it in IMAGE_EXTENSIONS }
+            ?: "jpg"
+        val dest = File(dir, "cover.$ext")
+        return try {
+            val stream = streamProvider() ?: return null
+            stream.use { inputStream ->
+                dest.outputStream().use { outputStream ->
+                    inputStream.copyTo(outputStream)
+                }
+            }
+            if (dest.length() > 0L) dest else {
+                dest.delete()
+                null
+            }
+        } catch (_: IOException) {
+            dest.delete()
+            null
+        }
+    }
+
+    private fun nextAvailableSongDir(baseSlug: String): File {
+        var candidate = File(songsDir, baseSlug)
+        var suffix = 2
+        while (candidate.exists()) {
+            candidate = File(songsDir, "${baseSlug}_$suffix")
+            suffix++
+        }
+        return candidate
+    }
+
+    private fun slugify(raw: String): String {
+        val normalized = Normalizer.normalize(raw, Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        val slug = normalized.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .take(40)
+        return slug.ifBlank { "cancion" }
+    }
+
     private fun parseSongDirectory(dir: File): Song? {
         val jsonFile = File(dir, SONG_JSON_NAME).takeIf { it.isFile }
             ?: dir.listFiles { file -> file.isFile && file.extension.equals("json", ignoreCase = true) }
@@ -44,16 +143,19 @@ class FileSongRepository(
         } ?: return null
 
         val coverFile = findCoverImage(dir)
+        val notesFile = findNotesFile(dir)
 
         return Song(
             id = dir.name,
             name = dto.name?.takeIf { it.isNotBlank() } ?: dir.name,
             artist = dto.artist.orEmpty().trim(),
+            album = dto.album.orEmpty().trim(),
             chords = dto.chords.orEmpty().trim(),
             rhythm = dto.rhythm?.takeIf { it.isNotBlank() }?.trim() ?: "4/4",
             bpm = (dto.bpm ?: 120).coerceIn(Song.MIN_BPM, Song.MAX_BPM),
             directory = dir,
-            coverFile = coverFile
+            coverFile = coverFile,
+            notesFile = notesFile
         )
     }
 
@@ -66,28 +168,70 @@ class FileSongRepository(
             ?: images.sortedBy { it.name.lowercase() }.first()
     }
 
+    private fun findNotesFile(dir: File): File? {
+        val textFiles = dir.listFiles { file ->
+            file.isFile && file.extension.equals("txt", ignoreCase = true)
+        }.orEmpty()
+        if (textFiles.isEmpty()) return null
+        return textFiles.firstOrNull { it.nameWithoutExtension.equals("linea", ignoreCase = true) }
+            ?: textFiles.sortedBy { it.name.lowercase() }.first()
+    }
+
     private fun seedSampleSongs() {
         val samples = listOf(
-            "01_ejemplo_rock" to SongJsonDto(
-                name = "Ejemplo Rock",
-                artist = "Mi Banda",
-                chords = "Am - F - C - G",
-                rhythm = "4/4",
-                bpm = 120
+            Triple(
+                "01_ejemplo_rock",
+                SongJsonDto(
+                    name = "Ejemplo Rock",
+                    artist = "Mi Banda",
+                    album = "Ensayos Vol. 1",
+                    chords = "Am - F - C - G",
+                    rhythm = "4/4",
+                    bpm = 120
+                ),
+                """
+                |Ejemplo Rock - 4/4 @ 120 BPM
+                |Progresión: Am - F - C - G
+                |
+                |[Intro / Riff]
+                |e|---------------------------------|
+                |B|---------------------------------|
+                |G|-----2-------2-------0-------0---|
+                |D|---2---2---3---3---2---2---0---0-|
+                |A|-0---------------3---------------|
+                |E|---------1---------------3-------|
+                |
+                |[Estructura]
+                |Intro x2 -> Verso x4 -> Coro x4 -> Fin en Am
+                """.trimMargin()
             ),
-            "02_ejemplo_vals" to SongJsonDto(
-                name = "Ejemplo Vals",
-                artist = "Mi Banda",
-                chords = "Em - C - G - D",
-                rhythm = "3/4",
-                bpm = 96
+            Triple(
+                "02_ejemplo_vals",
+                SongJsonDto(
+                    name = "Ejemplo Vals",
+                    artist = "Mi Banda",
+                    album = "",
+                    chords = "Em - C - G - D",
+                    rhythm = "3/4",
+                    bpm = 96
+                ),
+                """
+                |Ejemplo Vals - 3/4 @ 96 BPM
+                |Progresión: Em - C - G - D
+                |
+                |[Patrón 3/4]
+                |1 (bajo) - 2 (rasgueo) - 3 (rasgueo)
+                |
+                |Em | C | G | D |
+                """.trimMargin()
             )
         )
 
-        samples.forEach { (folderName, dto) ->
+        samples.forEach { (folderName, dto, sampleNotes) ->
             val dir = File(songsDir, folderName)
             if (dir.mkdirs() || dir.isDirectory) {
                 File(dir, SONG_JSON_NAME).writeText(gson.toJson(dto), Charsets.UTF_8)
+                File(dir, LINEA_TXT_NAME).writeText(sampleNotes, Charsets.UTF_8)
             }
         }
     }
@@ -95,6 +239,7 @@ class FileSongRepository(
     internal data class SongJsonDto(
         val name: String? = null,
         val artist: String? = null,
+        val album: String? = null,
         val chords: String? = null,
         val rhythm: String? = null,
         val bpm: Int? = null
@@ -102,6 +247,7 @@ class FileSongRepository(
 
     companion object {
         const val SONG_JSON_NAME = "song.json"
+        const val LINEA_TXT_NAME = "linea.txt"
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
     }
 }

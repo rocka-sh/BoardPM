@@ -3,6 +3,7 @@ package com.boardpm.app.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.boardpm.app.audio.MetronomeClock
+import com.boardpm.app.data.NewSongInput
 import com.boardpm.app.data.SongRepository
 import com.boardpm.app.model.MetronomeUiState
 import com.boardpm.app.model.Song
@@ -74,6 +75,46 @@ class MetronomeViewModel(
         _uiState.update { it.copy(songs = updatedSongs) }
         if (state.isPlaying) {
             clock.updateTempo(newBpm, updatedSong.beatsPerBar)
+        }
+    }
+
+    fun addSong(input: NewSongInput): Result<Song> {
+        return runCatching {
+            stopMetronome()
+            val created = repository.createSong(input)
+            _uiState.update { current ->
+                val updated = (current.songs + created).sortedBy { it.id.lowercase() }
+                val newIndex = updated.indexOfFirst { it.id == created.id }.coerceAtLeast(0)
+                current.copy(songs = updated, currentIndex = newIndex)
+            }
+            created
+        }
+    }
+
+    fun selectSong(songId: String) {
+        val state = _uiState.value
+        val targetIndex = state.songs.indexOfFirst { it.id == songId }
+        if (targetIndex < 0 || targetIndex == state.currentIndex) return
+        stopMetronome()
+        _uiState.update { it.copy(currentIndex = targetIndex) }
+    }
+
+    /** Saves Linea .txt notes without pausing or interrupting the metronome. */
+    fun saveSongNotes(songId: String, content: String): Result<Unit> {
+        val state = _uiState.value
+        val index = state.songs.indexOfFirst { it.id == songId }
+        if (index < 0) return Result.failure(IllegalArgumentException("Canción no encontrada"))
+
+        return runCatching {
+            val savedFile = repository.saveSongNotes(state.songs[index], content)
+            _uiState.update { current ->
+                val currentIdx = current.songs.indexOfFirst { it.id == songId }
+                if (currentIdx < 0) return@update current
+                val updatedSongs = current.songs.toMutableList().apply {
+                    this[currentIdx] = this[currentIdx].copy(notesFile = savedFile)
+                }
+                current.copy(songs = updatedSongs)
+            }
         }
     }
 

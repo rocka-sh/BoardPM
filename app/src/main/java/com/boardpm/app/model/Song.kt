@@ -6,11 +6,13 @@ data class Song(
     val id: String,
     val name: String,
     val artist: String,
+    val album: String = "",
     val chords: String,
     val rhythm: String,
     val bpm: Int,
     val directory: File,
-    val coverFile: File? = null
+    val coverFile: File? = null,
+    val notesFile: File? = null
 ) {
     val beatsPerBar: Int
         get() = parseBeatsPerBar(rhythm)

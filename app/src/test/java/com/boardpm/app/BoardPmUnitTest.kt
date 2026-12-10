@@ -3,16 +3,21 @@ package com.boardpm.app
 import com.boardpm.app.audio.ClickSynth
 import com.boardpm.app.audio.MetronomeClock
 import com.boardpm.app.data.FileSongRepository
+import com.boardpm.app.data.NewSongInput
 import com.boardpm.app.model.Song
+import com.boardpm.app.model.SongCatalogSorter
+import com.boardpm.app.model.TrackListRow
+import com.boardpm.app.model.TrackSortMode
 import com.boardpm.app.viewmodel.MetronomeViewModel
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
 import java.io.File
 
 class BoardPmUnitTest {
@@ -47,7 +52,9 @@ class BoardPmUnitTest {
         assertEquals(2, seeded.size)
         assertEquals("Ejemplo Rock", seeded[0].name)
         assertEquals(4, seeded[0].beatsPerBar)
+        assertEquals("linea.txt", seeded[0].notesFile?.name)
         assertEquals(3, seeded[1].beatsPerBar)
+        assertEquals("linea.txt", seeded[1].notesFile?.name)
 
         val customRoot = tempFolder.newFolder("songs_custom")
         val validDir = File(customRoot, "a_song").apply { mkdirs() }
@@ -55,6 +62,7 @@ class BoardPmUnitTest {
             """{"name":"Mi Rolita","artist":"Banda X","chords":"G - D - Em - C","rhythm":"6/8","bpm":145}"""
         )
         val cover = File(validDir, "cover.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val tabs = File(validDir, "tabs.txt").apply { writeText("e|--0--3--|") }
 
         val brokenDir = File(customRoot, "b_corrupt").apply { mkdirs() }
         File(brokenDir, "song.json").writeText("{bad json")
@@ -67,6 +75,7 @@ class BoardPmUnitTest {
         assertEquals("6/8", loaded[0].rhythm)
         assertEquals(145, loaded[0].bpm)
         assertEquals(cover.absolutePath, loaded[0].coverFile?.absolutePath)
+        assertEquals(tabs.absolutePath, loaded[0].notesFile?.absolutePath)
     }
 
     @Test
@@ -110,6 +119,185 @@ class BoardPmUnitTest {
         vm.previousSong()
         assertEquals("Tema 1", vm.uiState.value.currentSong?.name)
         assertEquals(105, vm.uiState.value.currentSong?.bpm)
+    }
+
+    @Test
+    fun createSongCreatesDirectoryJsonCopiesImageAndAvoidsCollisions() {
+        val root = tempFolder.newFolder("songs_create")
+        val repo = FileSongRepository(root, seedSamplesIfEmpty = false)
+        val fakeClock = FakeClock()
+        val vm = MetronomeViewModel(repo, fakeClock)
+
+        val imageBytes = byteArrayOf(10, 20, 30, 40)
+        val firstResult = vm.addSong(
+            NewSongInput(
+                name = "Canción Nueva",
+                artist = "Banda Norte",
+                album = "Disco Uno",
+                chords = "Dm - Bb - F - C",
+                rhythm = "4/4",
+                bpm = 132,
+                coverExtension = "png",
+                openCoverStream = { ByteArrayInputStream(imageBytes) }
+            )
+        )
+        assertTrue(firstResult.isSuccess)
+        val created = firstResult.getOrThrow()
+        assertEquals("cancion_nueva", created.id)
+        assertEquals("Disco Uno", created.album)
+        assertTrue(File(created.directory, "song.json").isFile)
+        assertNotNull(created.coverFile)
+        assertEquals("cover.png", created.coverFile?.name)
+        assertArrayEquals(imageBytes, created.coverFile?.readBytes())
+        assertEquals("Canción Nueva", vm.uiState.value.currentSong?.name)
+
+        // Adding a song with the same name creates a distinct directory without overwriting
+        val duplicateResult = vm.addSong(
+            NewSongInput(
+                name = "Canción Nueva",
+                artist = "Otra Versión",
+                chords = "Am - G",
+                rhythm = "3/4",
+                bpm = 90
+            )
+        )
+        assertTrue(duplicateResult.isSuccess)
+        assertEquals("cancion_nueva_2", duplicateResult.getOrThrow().id)
+
+        // Reloading from disk returns both persisted songs including album
+        val reloaded = repo.loadSongs()
+        assertEquals(2, reloaded.size)
+        assertEquals("Disco Uno", reloaded[0].album)
+        assertEquals("cover.png", reloaded[0].coverFile?.name)
+        assertEquals(132, reloaded[0].bpm)
+        assertEquals("3/4", reloaded[1].rhythm)
+    }
+
+    @Test
+    fun saveSongNotesCreatesOrUpdatesTxtWithoutPausingMetronome() {
+        val root = tempFolder.newFolder("songs_notes")
+        val noTxtDir = File(root, "01_sin_txt").apply { mkdirs() }
+        File(noTxtDir, "song.json").writeText(
+            """{"name":"Sin Txt","artist":"Banda","chords":"C - G","rhythm":"4/4","bpm":110}"""
+        )
+
+        val withTxtDir = File(root, "02_con_txt").apply { mkdirs() }
+        File(withTxtDir, "song.json").writeText(
+            """{"name":"Con Txt","artist":"Banda","chords":"Am - F","rhythm":"4/4","bpm":120}"""
+        )
+        val existingTabs = File(withTxtDir, "tabs.txt").apply { writeText("old tab") }
+
+        val repo = FileSongRepository(root, seedSamplesIfEmpty = false)
+        val fakeClock = FakeClock()
+        val vm = MetronomeViewModel(repo, fakeClock)
+
+        // Start playing, then create a brand-new linea.txt without stopping playback
+        vm.togglePlay()
+        assertTrue(vm.uiState.value.isPlaying)
+        val createResult = vm.saveSongNotes("01_sin_txt", "e|--0--3--5--|")
+        assertTrue(createResult.isSuccess)
+        assertTrue(vm.uiState.value.isPlaying)
+        assertEquals(0, fakeClock.stoppedCount)
+        val createdFile = File(noTxtDir, "linea.txt")
+        assertTrue(createdFile.isFile)
+        assertEquals("e|--0--3--5--|", createdFile.readText())
+        assertEquals(createdFile.absolutePath, vm.uiState.value.currentSong?.notesFile?.absolutePath)
+
+        // Switch to song with existing tabs.txt and edit it in place
+        vm.selectSong("02_con_txt")
+        val updateResult = vm.saveSongNotes("02_con_txt", "updated tab")
+        assertTrue(updateResult.isSuccess)
+        assertEquals("updated tab", existingTabs.readText())
+    }
+
+    @Test
+    fun catalogSorterGroupsCaseInsensitivelyAndOrdersMissingAlbumAndArtistLast() {
+        val dummyDir = tempFolder.newFolder("dummy_sort")
+        fun song(id: String, name: String, artist: String, album: String) = Song(
+            id = id,
+            name = name,
+            artist = artist,
+            album = album,
+            chords = "",
+            rhythm = "4/4",
+            bpm = 120,
+            directory = dummyDir
+        )
+
+        val songs = listOf(
+            song("1", "zeta", "", ""),
+            song("2", "Nothing Else Matters", "METALLICA", "black album"),
+            song("3", "Enter Sandman", "Metallica", "Black Album"),
+            song("4", "Demo Riff", "metallica ", ""),
+            song("5", "Creep", "Radiohead", "Pablo Honey"),
+            song("6", "alfa", "", "Sueltas")
+        )
+
+        // Carousel cycle check
+        assertEquals(TrackSortMode.ARTIST_ALPHA, TrackSortMode.ARTIST_ALBUM_ALPHA.next())
+        assertEquals(TrackSortMode.ALPHABETICAL, TrackSortMode.ARTIST_ALPHA.next())
+        assertEquals(TrackSortMode.ARTIST_ALBUM_ALPHA, TrackSortMode.ALPHABETICAL.next())
+
+        // 1. Default: Artist -> Album -> Alphabetical (case-insensitive grouping, missing album at end of artist, missing artist at very end)
+        val byArtistAlbum = SongCatalogSorter.buildRows(songs, TrackSortMode.ARTIST_ALBUM_ALPHA)
+        val labelsArtistAlbum = byArtistAlbum.map { row ->
+            when (row) {
+                is TrackListRow.ArtistHeader -> "A:${row.title}"
+                is TrackListRow.AlbumHeader -> "L:${row.title}"
+                is TrackListRow.SongItem -> "S:${row.song.name}"
+            }
+        }
+        assertEquals(
+            listOf(
+                "A:METALLICA",
+                "L:black album",
+                "S:Enter Sandman",
+                "S:Nothing Else Matters",
+                "L:Sin álbum",
+                "S:Demo Riff",
+                "A:Radiohead",
+                "L:Pablo Honey",
+                "S:Creep",
+                "A:Sin artista",
+                "L:Sueltas",
+                "S:alfa",
+                "L:Sin álbum",
+                "S:zeta"
+            ),
+            labelsArtistAlbum
+        )
+
+        // 2. Artist -> Alphabetical (no album headers, missing artist at very end)
+        val byArtist = SongCatalogSorter.buildRows(songs, TrackSortMode.ARTIST_ALPHA)
+        val labelsArtist = byArtist.map { row ->
+            when (row) {
+                is TrackListRow.ArtistHeader -> "A:${row.title}"
+                is TrackListRow.AlbumHeader -> "L:${row.title}"
+                is TrackListRow.SongItem -> "S:${row.song.name}"
+            }
+        }
+        assertEquals(
+            listOf(
+                "A:METALLICA",
+                "S:Demo Riff",
+                "S:Enter Sandman",
+                "S:Nothing Else Matters",
+                "A:Radiohead",
+                "S:Creep",
+                "A:Sin artista",
+                "S:alfa",
+                "S:zeta"
+            ),
+            labelsArtist
+        )
+
+        // 3. Flat Alphabetical (case-insensitive)
+        val flatAlpha = SongCatalogSorter.buildRows(songs, TrackSortMode.ALPHABETICAL)
+            .map { (it as TrackListRow.SongItem).song.name }
+        assertEquals(
+            listOf("alfa", "Creep", "Demo Riff", "Enter Sandman", "Nothing Else Matters", "zeta"),
+            flatAlpha
+        )
     }
 
     private class FakeClock : MetronomeClock {

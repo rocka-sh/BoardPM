@@ -2,10 +2,17 @@ package com.boardpm.app.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +34,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +59,7 @@ import java.io.File
 
 private val BgColor = Color(0xFF0E0E0E)
 private val PanelColor = Color(0xFF141414)
+private val DrawerBgColor = Color(0xFF121212)
 private val ActivePlayColor = Color(0xFF232323)
 private val BorderColor = Color(0xFF333333)
 private val TextPrimary = Color(0xFFF2F2F2)
@@ -56,8 +67,8 @@ private val TextSecondary = Color(0xFF9E9E9E)
 private val BeatAccentOn = Color(0xFFFF5252)
 private val BeatRegularOn = Color(0xFFF2F2F2)
 private val BeatOff = Color(0xFF1E1E1E)
-
-private const val GOLDEN_RATIO = 1.618f
+private val LineaOrange = Color(0xFFE67E22)
+private val ScrimColor = Color(0xA6000000)
 
 @Composable
 fun MetronomeScreen(
@@ -67,39 +78,146 @@ fun MetronomeScreen(
     onNextSong: () -> Unit,
     onIncreaseBpm: () -> Unit,
     onDecreaseBpm: () -> Unit,
-    onMenuClick: () -> Unit = {}
+    onAddSongClick: () -> Unit = {},
+    onOpenLineaClick: () -> Unit = {},
+    onOpenTracksClick: () -> Unit = {}
 ) {
-    Column(
+    var drawerOpen by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = drawerOpen) {
+        drawerOpen = false
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(BgColor)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        TopSongSection(
-            song = state.currentSong,
-            isPlaying = state.isPlaying,
-            currentBeat = state.currentBeat,
-            songsDirPath = state.songsDirPath,
-            onMenuClick = onMenuClick,
+        Column(modifier = Modifier.fillMaxSize()) {
+            TopSongSection(
+                song = state.currentSong,
+                isPlaying = state.isPlaying,
+                currentBeat = state.currentBeat,
+                songsDirPath = state.songsDirPath,
+                onMenuClick = { drawerOpen = true },
+                onOpenLineaClick = onOpenLineaClick,
+                onOpenTracksClick = onOpenTracksClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+
+            BottomControlsSection(
+                isPlaying = state.isPlaying,
+                enabled = state.currentSong != null,
+                onTogglePlay = onTogglePlay,
+                onPrevSong = onPrevSong,
+                onNextSong = onNextSong,
+                onIncreaseBpm = onIncreaseBpm,
+                onDecreaseBpm = onDecreaseBpm,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(start = 5.dp, end = 5.dp, top = 20.dp, bottom = 15.dp)
+            )
+        }
+
+        // Dimmed backdrop behind the sliding menu drawer
+        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ScrimColor)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { drawerOpen = false }
+                    )
+            )
+        }
+
+        // Sliding menu drawer covering part of the screen
+        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = slideInHorizontally(initialOffsetX = { it }),
+            exit = slideOutHorizontally(targetOffsetX = { it }),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            SlidingMenuDrawer(
+                onClose = { drawerOpen = false },
+                onAddSongClick = {
+                    drawerOpen = false
+                    onAddSongClick()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SlidingMenuDrawer(
+    onClose: () -> Unit,
+    onAddSongClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxHeight()
+            .fillMaxWidth(0.70f)
+            .background(DrawerBgColor)
+            .border(1.dp, BorderColor)
+    ) {
+        Row(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
-        )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Menú",
+                color = TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .semantics { contentDescription = "Cerrar menú" }
+                    .clickable(role = Role.Button, onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "X",
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
 
         HorizontalLine()
 
-        BottomControlsSection(
-            isPlaying = state.isPlaying,
-            enabled = state.currentSong != null,
-            onTogglePlay = onTogglePlay,
-            onPrevSong = onPrevSong,
-            onNextSong = onNextSong,
-            onIncreaseBpm = onIncreaseBpm,
-            onDecreaseBpm = onDecreaseBpm,
+        Box(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
-        )
+                .clickable(role = Role.Button, onClick = onAddSongClick)
+                .padding(horizontal = 16.dp, vertical = 18.dp)
+        ) {
+            Text(
+                text = "Agregar canción",
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        HorizontalLine()
     }
 }
 
@@ -111,6 +229,8 @@ private fun TopSongSection(
     currentBeat: Int,
     songsDirPath: String,
     onMenuClick: () -> Unit,
+    onOpenLineaClick: () -> Unit,
+    onOpenTracksClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -118,43 +238,41 @@ private fun TopSongSection(
             .background(BgColor)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Header: "Título - Artista" left-justified, hamburger menu top-right
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val headerText = if (song == null) {
-                "Sin canciones"
-            } else if (song.artist.isNotBlank()) {
-                "${song.name} - ${song.artist}"
-            } else {
-                song.name
-            }
-
-            Text(
-                text = headerText,
-                color = TextPrimary,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Start,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+        // Hamburger menu stays anchored top-right; everything else sits below it
+        Box(modifier = Modifier.fillMaxWidth()) {
+            HamburgerButton(
+                onClick = onMenuClick,
+                modifier = Modifier.align(Alignment.TopEnd)
             )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            HamburgerButton(onClick = onMenuClick)
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        val headerText = if (song == null) {
+            "Sin canciones"
+        } else if (song.artist.isNotBlank()) {
+            "${song.name} - ${song.artist}"
+        } else {
+            song.name
+        }
+
+        Text(
+            text = headerText,
+            color = TextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Start,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(5.dp))
 
         if (song == null) {
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentAlignment = Alignment.CenterStart
+                contentAlignment = Alignment.TopStart
             ) {
                 Text(
                     text = "Agrega carpetas con song.json en:\n$songsDirPath",
@@ -165,18 +283,16 @@ private fun TopSongSection(
             return@Column
         }
 
-        // Body: Image on the left, large song info + beat lights on the right
+        // Body: Image right below the title on the left; chords, rhythm-BPM, beat lights, and "Linea" on the right
         Row(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
-            Box(
-                modifier = Modifier
-                    .weight(0.42f)
-                    .fillMaxHeight(),
-                contentAlignment = Alignment.CenterStart
+            Column(
+                modifier = Modifier.weight(0.42f),
+                horizontalAlignment = Alignment.Start
             ) {
                 SongCover(
                     coverFile = song.coverFile,
@@ -184,15 +300,33 @@ private fun TopSongSection(
                         .fillMaxWidth()
                         .aspectRatio(1f)
                 )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(PanelColor)
+                        .border(1.dp, BorderColor)
+                        .semantics { contentDescription = "Abrir lista de pistas" }
+                        .clickable(role = Role.Button, onClick = onOpenTracksClick)
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Pistas",
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(16.dp))
 
             Column(
-                modifier = Modifier
-                    .weight(0.58f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.weight(0.58f),
+                verticalArrangement = Arrangement.Top,
                 horizontalAlignment = Alignment.Start
             ) {
                 Text(
@@ -204,18 +338,18 @@ private fun TopSongSection(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
                     text = "${song.rhythm} - ${song.bpm} BPM",
                     color = TextPrimary,
-                    fontSize = 28.sp,
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -239,6 +373,24 @@ private fun TopSongSection(
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Box(
+                    modifier = Modifier
+                        .background(LineaOrange)
+                        .semantics { contentDescription = "Abrir notas Linea" }
+                        .clickable(role = Role.Button, onClick = onOpenLineaClick)
+                        .padding(horizontal = 24.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Linea",
+                        color = BgColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
@@ -255,72 +407,75 @@ private fun BottomControlsSection(
     onDecreaseBpm: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Golden ratio split: PLAY on left (1.618), Track + BPM controls on right (1.0)
-    Row(modifier = modifier.background(PanelColor)) {
-        FlatControlCell(
-            label = if (isPlaying) "STOP" else "PLAY",
-            description = if (isPlaying) "Detener metrónomo" else "Iniciar metrónomo",
-            fontSize = 32,
-            backgroundColor = if (isPlaying) ActivePlayColor else PanelColor,
-            enabled = enabled,
-            onClick = onTogglePlay,
+    Column(modifier = modifier) {
+        // Separated BPM strip split 50/50: "+" above PLAY, "-" above track controls
+        Row(
             modifier = Modifier
-                .weight(GOLDEN_RATIO)
-                .fillMaxHeight()
-        )
-
-        VerticalLine()
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(PanelColor)
+                .border(1.dp, BorderColor)
         ) {
-            // Top-right: divided vertically (< | >) for song navigation
-            Row(
+            FlatControlCell(
+                label = "+",
+                description = "Subir BPM",
+                fontSize = 26,
+                enabled = enabled,
+                onClick = onIncreaseBpm,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                FlatControlCell(
-                    label = "<",
-                    description = "Canción anterior",
-                    fontSize = 28,
-                    enabled = enabled,
-                    onClick = onPrevSong,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                )
+                    .fillMaxHeight()
+            )
 
-                VerticalLine()
+            VerticalLine()
 
-                FlatControlCell(
-                    label = ">",
-                    description = "Siguiente canción",
-                    fontSize = 28,
-                    enabled = enabled,
-                    onClick = onNextSong,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                )
-            }
+            FlatControlCell(
+                label = "-",
+                description = "Bajar BPM",
+                fontSize = 26,
+                enabled = enabled,
+                onClick = onDecreaseBpm,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+        }
 
-            HorizontalLine()
+        Spacer(modifier = Modifier.height(8.dp))
 
-            // Bottom-right: divided horizontally (+ / -) for BPM adjustment
+        // Main controls box split 50/50: PLAY on left, single Up (▲) top-right, single Down (▼) bottom-right
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(PanelColor)
+                .border(1.dp, BorderColor)
+        ) {
+            FlatControlCell(
+                label = if (isPlaying) "STOP" else "PLAY",
+                description = if (isPlaying) "Detener metrónomo" else "Iniciar metrónomo",
+                fontSize = 32,
+                backgroundColor = if (isPlaying) ActivePlayColor else PanelColor,
+                enabled = enabled,
+                onClick = onTogglePlay,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+
+            VerticalLine()
+
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxHeight()
             ) {
                 FlatControlCell(
-                    label = "+",
-                    description = "Subir BPM",
-                    fontSize = 28,
+                    label = "▲",
+                    description = "Canción anterior",
+                    fontSize = 24,
                     enabled = enabled,
-                    onClick = onIncreaseBpm,
+                    onClick = onPrevSong,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -329,11 +484,11 @@ private fun BottomControlsSection(
                 HorizontalLine()
 
                 FlatControlCell(
-                    label = "-",
-                    description = "Bajar BPM",
-                    fontSize = 28,
+                    label = "▼",
+                    description = "Siguiente canción",
+                    fontSize = 24,
                     enabled = enabled,
-                    onClick = onDecreaseBpm,
+                    onClick = onNextSong,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -370,9 +525,12 @@ private fun FlatControlCell(
 }
 
 @Composable
-private fun HamburgerButton(onClick: () -> Unit) {
+private fun HamburgerButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .size(48.dp)
             .semantics { contentDescription = "Menú" }
             .clickable(role = Role.Button, onClick = onClick),
