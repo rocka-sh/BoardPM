@@ -1,8 +1,5 @@
-package com.boardpm.app.ui
+package com.boardpm.app.ui.songs
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,10 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +46,11 @@ import com.boardpm.app.data.NewSongInput
 import com.boardpm.app.data.SongSearchResult
 import com.boardpm.app.data.SongSearchService
 import com.boardpm.app.model.Song
+import com.boardpm.app.ui.theme.BoardPmColors
+import com.boardpm.app.ui.theme.FlatBarButton
+import com.boardpm.app.ui.theme.HeaderSquareButton
+import com.boardpm.app.ui.theme.HorizontalLine
+import com.boardpm.app.ui.theme.decodeSampledFileBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -283,58 +282,16 @@ fun AddSongDialog(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .background(BoardPmColors.Panel)
-                        .border(1.dp, BoardPmColors.Border),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (previewBitmap != null) {
-                        Image(
-                            bitmap = previewBitmap.asImageBitmap(),
-                            contentDescription = "Vista previa de imagen",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Text(text = "IMG", color = BoardPmColors.TextSecondary, fontSize = 12.sp)
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    val hasAnyCover = selectedImageUri != null || downloadedCoverFile != null || initialSong?.coverFile != null
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(BoardPmColors.Panel)
-                            .border(1.dp, BoardPmColors.Border)
-                            .clickable(role = Role.Button) { imagePicker.launch("image/*") }
-                            .padding(vertical = 14.dp, horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (!hasAnyCover) "Seleccionar imagen" else "Cambiar imagen",
-                            color = BoardPmColors.TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    val coverNote = when {
-                        selectedImageUri != null -> "Imagen seleccionada de galería"
-                        downloadedCoverFile != null -> "Portada descargada de Deezer"
-                        else -> null
-                    }
-                    if (coverNote != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(text = coverNote, color = BoardPmColors.TextSecondary, fontSize = 12.sp)
-                    }
-                }
-            }
+            CoverSelectorRow(
+                previewBitmap = previewBitmap,
+                hasAnyCover = selectedImageUri != null || downloadedCoverFile != null || initialSong?.coverFile != null,
+                coverNote = when {
+                    selectedImageUri != null -> "Imagen seleccionada de galería"
+                    downloadedCoverFile != null -> "Portada descargada de Deezer"
+                    else -> null
+                },
+                onPickCover = { imagePicker.launch("image/*") }
+            )
 
             if (errorMessage != null) {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -371,16 +328,6 @@ fun AddSongDialog(
                         else -> {
                             val uri = selectedImageUri
                             val cachedFile = downloadedCoverFile
-                            val ext = when {
-                                uri != null -> mimeToExtension(context.contentResolver.getType(uri))
-                                cachedFile != null -> "jpg"
-                                else -> null
-                            }
-                            val streamProvider = when {
-                                uri != null -> ({ context.contentResolver.openInputStream(uri) })
-                                cachedFile != null && cachedFile.isFile -> ({ cachedFile.inputStream() })
-                                else -> null
-                            }
                             val input = NewSongInput(
                                 name = trimmedName,
                                 artist = artist.trim(),
@@ -391,8 +338,16 @@ fun AddSongDialog(
                                 stringCount = stringCountText.toIntOrNull()?.takeIf { it in 1..12 },
                                 rhythm = trimmedRhythm,
                                 bpm = parsedBpm,
-                                coverExtension = ext,
-                                openCoverStream = streamProvider
+                                coverExtension = when {
+                                    uri != null -> mimeToExtension(context.contentResolver.getType(uri))
+                                    cachedFile != null -> "jpg"
+                                    else -> null
+                                },
+                                openCoverStream = when {
+                                    uri != null -> ({ context.contentResolver.openInputStream(uri) })
+                                    cachedFile != null && cachedFile.isFile -> ({ cachedFile.inputStream() })
+                                    else -> null
+                                }
                             )
                             val result = onSave(input)
                             if (result.isSuccess) onDismiss()
@@ -407,55 +362,56 @@ fun AddSongDialog(
 }
 
 @Composable
-private fun EditorField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-    keyboardType: KeyboardType = KeyboardType.Text
+private fun CoverSelectorRow(
+    previewBitmap: android.graphics.Bitmap?,
+    hasAnyCover: Boolean,
+    coverNote: String?,
+    onPickCover: () -> Unit
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(text = label, fontSize = 12.sp) },
-        placeholder = { Text(text = placeholder, color = BoardPmColors.TextSecondary, fontSize = 14.sp) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = BoardPmColors.TextPrimary,
-            unfocusedTextColor = BoardPmColors.TextPrimary,
-            focusedContainerColor = BoardPmColors.Panel,
-            unfocusedContainerColor = BoardPmColors.Panel,
-            focusedBorderColor = BoardPmColors.TextPrimary,
-            unfocusedBorderColor = BoardPmColors.Border,
-            focusedLabelColor = BoardPmColors.TextPrimary,
-            unfocusedLabelColor = BoardPmColors.TextSecondary,
-            cursorColor = BoardPmColors.TextPrimary
-        ),
-        modifier = modifier.fillMaxWidth()
-    )
-}
-
-private fun mimeToExtension(mimeType: String?): String = when (mimeType?.lowercase()) {
-    "image/png" -> "png"
-    "image/webp" -> "webp"
-    else -> "jpg"
-}
-
-private fun decodeSampledUriBitmap(context: Context, uri: Uri, reqSizePx: Int): Bitmap? {
-    return try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-        var inSampleSize = 1
-        while (bounds.outWidth / inSampleSize > reqSizePx * 2 && bounds.outHeight / inSampleSize > reqSizePx * 2) {
-            inSampleSize *= 2
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .background(BoardPmColors.Panel)
+                .border(1.dp, BoardPmColors.Border),
+            contentAlignment = Alignment.Center
+        ) {
+            if (previewBitmap != null) {
+                Image(
+                    bitmap = previewBitmap.asImageBitmap(),
+                    contentDescription = "Vista previa de imagen",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(text = "IMG", color = BoardPmColors.TextSecondary, fontSize = 12.sp)
+            }
         }
-        val options = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-    } catch (_: Exception) {
-        null
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(BoardPmColors.Panel)
+                    .border(1.dp, BoardPmColors.Border)
+                    .clickable(role = Role.Button, onClick = onPickCover)
+                    .padding(vertical = 14.dp, horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (!hasAnyCover) "Seleccionar imagen" else "Cambiar imagen",
+                    color = BoardPmColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            if (coverNote != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(text = coverNote, color = BoardPmColors.TextSecondary, fontSize = 12.sp)
+            }
+        }
     }
 }

@@ -570,6 +570,57 @@ class BoardPmUnitTest {
         assertEquals(listOf(0, 1), emitted)
     }
 
+    @Test
+    fun selectSongInSetlistModeJumpsWithinSetlistOnly() {
+        val root = tempFolder.newFolder("songs_setlist_select")
+        listOf("01_alpha" to "Alpha", "02_beta" to "Beta", "03_gamma" to "Gamma").forEach { (dirName, title) ->
+            val dir = File(root, dirName).apply { mkdirs() }
+            File(dir, "song.json").writeText("""{"name":"$title","rhythm":"4/4","bpm":120}""")
+        }
+        val repo = FileSongRepository(root, seedSamplesIfEmpty = false)
+        val vm = MetronomeViewModel(repo, FakeClock())
+        val setlist = vm.createSetlist("Vivo", listOf("03_gamma", "01_alpha")).getOrThrow()
+
+        assertTrue(vm.startSetlist(setlist.id).isSuccess)
+        assertEquals("03_gamma", vm.uiState.value.currentSong?.id)
+
+        // Song in setlist updates activeSetlistIndex
+        vm.selectSong("01_alpha")
+        assertTrue(vm.uiState.value.isSetlistMode)
+        assertEquals(1, vm.uiState.value.activeSetlistIndex)
+        assertEquals("01_alpha", vm.uiState.value.currentSong?.id)
+
+        // Song outside setlist is ignored while setlist mode is active
+        vm.selectSong("02_beta")
+        assertEquals("01_alpha", vm.uiState.value.currentSong?.id)
+    }
+
+    @Test
+    fun tnbMeasureRowLayoutWrapsRowsDownwardAndPreservesIncomingSustains() {
+        val rows = com.boardpm.app.ui.notebook.TnbMeasureRowLayout.packMeasuresIntoRows(
+            measureWidths = listOf(140f, 140f, 140f, 360f),
+            usableRowWidth = 300f
+        )
+        assertEquals(3, rows.size)
+        assertEquals(listOf(0, 1), rows[0].measureIndices)
+        assertEquals(1f, rows[0].widthScale, 0.001f)
+        assertEquals(listOf(2), rows[1].measureIndices)
+        assertEquals(1f, rows[1].widthScale, 0.001f)
+        assertEquals(listOf(3), rows[2].measureIndices)
+        assertEquals(300f / 360f, rows[2].widthScale, 0.001f)
+
+        val doc = com.boardpm.app.tnb.parser.TnbInterpreter.parse(
+            source = "\$riff@tabs:bass(4/4){ [E4, ~, ~, ~], [~, A2, A2, A2] }",
+            songInstrument = "bass",
+            songRhythm = "4/4",
+            songStringCount = 4
+        )
+        val tabs = doc.blocks.single() as com.boardpm.app.tnb.model.TnbBlock.TabsBlock
+        val incoming = com.boardpm.app.ui.notebook.TnbMeasureRowLayout.computeIncomingSustains(tabs.measures)
+        assertTrue(incoming[0].isEmpty())
+        assertEquals("4", incoming[1]["E"])
+    }
+
     private class FakeClock : MetronomeClock {
         var lastBpm: Int = 0
         var lastBeatsPerBar: Int = 0

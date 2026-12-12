@@ -1,4 +1,4 @@
-package com.boardpm.app.ui
+package com.boardpm.app.ui.songs
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -39,6 +39,9 @@ import com.boardpm.app.model.Song
 import com.boardpm.app.model.SongCatalogSorter
 import com.boardpm.app.model.TrackListRow
 import com.boardpm.app.model.TrackSortMode
+import com.boardpm.app.ui.theme.BoardPmColors
+import com.boardpm.app.ui.theme.HeaderSquareButton
+import com.boardpm.app.ui.theme.HorizontalLine
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -50,12 +53,14 @@ fun TracksListOverlay(
     onSelectSong: (String) -> Unit,
     onEditSong: (Song) -> Unit,
     onDeleteSong: (Song) -> Result<Unit>,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    setlistName: String? = null
 ) {
     BackHandler(onBack = onClose)
 
     var actionSong by remember { mutableStateOf<Song?>(null) }
-    val rows = remember(songs, sortMode) { SongCatalogSorter.buildRows(songs, sortMode) }
+    val uniqueSongs = remember(songs) { songs.distinctBy { it.id } }
+    val rows = remember(uniqueSongs, sortMode) { SongCatalogSorter.buildRows(uniqueSongs, sortMode) }
 
     Column(
         modifier = Modifier
@@ -73,7 +78,7 @@ fun TracksListOverlay(
             HeaderSquareButton(label = "X", description = "Cerrar lista de pistas", onClick = onClose)
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "Pistas (${songs.size})",
+                text = if (setlistName != null) "Setlist · ${uniqueSongs.size} pistas" else "Pistas (${uniqueSongs.size})",
                 color = BoardPmColors.TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -109,7 +114,11 @@ fun TracksListOverlay(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(16.dp),
                 contentAlignment = Alignment.TopStart
             ) {
-                Text(text = "No hay canciones guardadas.", color = BoardPmColors.TextSecondary, fontSize = 14.sp)
+                Text(
+                    text = if (setlistName != null) "Este setlist no tiene pistas disponibles." else "No hay canciones guardadas.",
+                    color = BoardPmColors.TextSecondary,
+                    fontSize = 14.sp
+                )
             }
         } else {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -155,59 +164,13 @@ fun TracksListOverlay(
                         }
 
                         is TrackListRow.SongItem -> {
-                            val song = row.song
-                            val isSelected = song.id == currentSongId
-                            val indent = when (sortMode) {
-                                TrackSortMode.ARTIST_ALBUM_ALPHA -> 32.dp
-                                TrackSortMode.ARTIST_ALPHA -> 24.dp
-                                TrackSortMode.ALPHABETICAL -> 16.dp
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(if (isSelected) BoardPmColors.ActiveRow else BoardPmColors.Bg)
-                                    .combinedClickable(
-                                        role = Role.Button,
-                                        onClick = { onSelectSong(song.id) },
-                                        onLongClick = { actionSong = song }
-                                    )
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = indent, end = 16.dp, top = 13.dp, bottom = 13.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = song.name,
-                                            color = BoardPmColors.TextPrimary,
-                                            fontSize = 16.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (sortMode == TrackSortMode.ALPHABETICAL && song.artist.isNotBlank()) {
-                                            Text(
-                                                text = if (song.album.isNotBlank()) "${song.artist} · ${song.album}" else song.artist,
-                                                color = BoardPmColors.TextSecondary,
-                                                fontSize = 12.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "${song.rhythm} · ${song.bpm}",
-                                        color = if (isSelected) BoardPmColors.AccentOrange else BoardPmColors.TextSecondary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                                HorizontalLine(color = BoardPmColors.SubtleDivider)
-                            }
+                            TrackRowItem(
+                                song = row.song,
+                                isSelected = row.song.id == currentSongId,
+                                sortMode = sortMode,
+                                onClick = { onSelectSong(row.song.id) },
+                                onLongClick = { actionSong = row.song }
+                            )
                         }
                     }
                 }
@@ -230,5 +193,67 @@ fun TracksListOverlay(
                 result
             }
         )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TrackRowItem(
+    song: Song,
+    isSelected: Boolean,
+    sortMode: TrackSortMode,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val indent = when (sortMode) {
+        TrackSortMode.ARTIST_ALBUM_ALPHA -> 32.dp
+        TrackSortMode.ARTIST_ALPHA -> 24.dp
+        TrackSortMode.ALPHABETICAL -> 16.dp
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (isSelected) BoardPmColors.ActiveRow else BoardPmColors.Bg)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = indent, end = 16.dp, top = 13.dp, bottom = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = song.name,
+                    color = BoardPmColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (sortMode == TrackSortMode.ALPHABETICAL && song.artist.isNotBlank()) {
+                    Text(
+                        text = if (song.album.isNotBlank()) "${song.artist} · ${song.album}" else song.artist,
+                        color = BoardPmColors.TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = "${song.rhythm} · ${song.bpm}",
+                color = if (isSelected) BoardPmColors.AccentOrange else BoardPmColors.TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+        HorizontalLine(color = BoardPmColors.SubtleDivider)
     }
 }

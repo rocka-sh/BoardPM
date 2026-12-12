@@ -1,4 +1,4 @@
-package com.boardpm.app.ui
+package com.boardpm.app.ui.metronome
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +20,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.boardpm.app.ui.theme.BoardPmColors
+import com.boardpm.app.ui.theme.HorizontalLine
 
 @Composable
 internal fun SlidingMenuDrawer(

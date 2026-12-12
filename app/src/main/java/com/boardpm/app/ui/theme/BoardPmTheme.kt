@@ -1,4 +1,4 @@
-package com.boardpm.app.ui
+package com.boardpm.app.ui.theme
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

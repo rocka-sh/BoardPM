@@ -128,7 +128,7 @@ class MetronomeViewModel(
                 val updatedSongs = current.songs.toMutableList().apply {
                     this[idx] = updatedSong
                 }
-                updatedActiveTempo = current.isPlaying && idx == current.currentIndex
+                updatedActiveTempo = current.isPlaying && current.currentSong?.id == songId
                 current.copy(songs = updatedSongs)
             }
             if (updatedActiveTempo) {
@@ -262,6 +262,13 @@ class MetronomeViewModel(
 
     fun selectSong(songId: String) {
         val state = _uiState.value
+        if (state.activeSetlist != null) {
+            val targetSetlistIndex = state.activeSetlistSongs.indexOfFirst { it.id == songId }
+            if (targetSetlistIndex < 0 || targetSetlistIndex == state.activeSetlistIndex) return
+            stopMetronome()
+            _uiState.update { it.copy(activeSetlistIndex = targetSetlistIndex) }
+            return
+        }
         val targetIndex = state.songs.indexOfFirst { it.id == songId }
         if (targetIndex < 0 || targetIndex == state.currentIndex) return
         stopMetronome()

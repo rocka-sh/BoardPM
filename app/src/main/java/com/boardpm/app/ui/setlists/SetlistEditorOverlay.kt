@@ -1,4 +1,4 @@
-package com.boardpm.app.ui
+package com.boardpm.app.ui.setlists
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -40,6 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.boardpm.app.model.Setlist
 import com.boardpm.app.model.Song
+import com.boardpm.app.ui.theme.BoardPmColors
+import com.boardpm.app.ui.theme.FlatBarButton
+import com.boardpm.app.ui.theme.HeaderSquareButton
+import com.boardpm.app.ui.theme.HorizontalLine
 
 @Composable
 fun SetlistEditorOverlay(
@@ -56,7 +60,6 @@ fun SetlistEditorOverlay(
         mutableStateOf(initialSetlist?.songIds?.filter { it in validIds }.orEmpty())
     }
     var errorMessage by remember(initialSetlist?.id) { mutableStateOf<String?>(null) }
-
     val songsById = remember(allSongs) { allSongs.associateBy { it.id } }
 
     Column(
@@ -147,66 +150,15 @@ fun SetlistEditorOverlay(
                     }
                 } else {
                     itemsIndexed(items = selectedIds, key = { index, id -> "sel_${index}_$id" }) { index, songId ->
-                        val song = songsById[songId]
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(BoardPmColors.Panel)
-                                .border(1.dp, BoardPmColors.Border)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${index + 1}.",
-                                color = BoardPmColors.AccentOrange,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.width(28.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = song?.name ?: songId,
-                                    color = BoardPmColors.TextPrimary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (song != null && song.artist.isNotBlank()) {
-                                    Text(
-                                        text = "${song.artist} · ${song.rhythm} · ${song.bpm}",
-                                        color = BoardPmColors.TextSecondary,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            SmallReorderButton(
-                                label = "▲",
-                                enabled = index > 0,
-                                onClick = {
-                                    selectedIds = selectedIds.toMutableList().apply { add(index - 1, removeAt(index)) }
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            SmallReorderButton(
-                                label = "▼",
-                                enabled = index < selectedIds.lastIndex,
-                                onClick = {
-                                    selectedIds = selectedIds.toMutableList().apply { add(index + 1, removeAt(index)) }
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            SmallReorderButton(
-                                label = "X",
-                                textColor = BoardPmColors.DangerRed,
-                                enabled = true,
-                                onClick = {
-                                    selectedIds = selectedIds.toMutableList().apply { removeAt(index) }
-                                }
-                            )
-                        }
+                        SelectedSetlistTrackRow(
+                            index = index,
+                            total = selectedIds.size,
+                            song = songsById[songId],
+                            fallbackId = songId,
+                            onMoveUp = { selectedIds = selectedIds.toMutableList().apply { add(index - 1, removeAt(index)) } },
+                            onMoveDown = { selectedIds = selectedIds.toMutableList().apply { add(index + 1, removeAt(index)) } },
+                            onRemove = { selectedIds = selectedIds.toMutableList().apply { removeAt(index) } }
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
@@ -233,48 +185,13 @@ fun SetlistEditorOverlay(
                     }
                 } else {
                     items(items = allSongs.sortedBy { it.name.lowercase() }, key = { "cat_${it.id}" }) { song ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(BoardPmColors.Bg)
-                                .border(1.dp, Color(0xFF242424))
-                                .clickable(role = Role.Button) {
-                                    selectedIds = selectedIds + song.id
-                                    errorMessage = null
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = song.name,
-                                    color = BoardPmColors.TextPrimary,
-                                    fontSize = 15.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val sub = listOf(song.artist, "${song.rhythm} · ${song.bpm} BPM")
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" · ")
-                                Text(
-                                    text = sub,
-                                    color = BoardPmColors.TextSecondary,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                        CatalogAddRow(
+                            song = song,
+                            onAdd = {
+                                selectedIds = selectedIds + song.id
+                                errorMessage = null
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .background(BoardPmColors.Panel)
-                                    .border(1.dp, BoardPmColors.AccentOrange),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(text = "+", color = BoardPmColors.AccentOrange, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
+                        )
                         Spacer(modifier = Modifier.height(4.dp))
                     }
                 }
@@ -308,6 +225,101 @@ fun SetlistEditorOverlay(
                 },
                 modifier = Modifier.weight(1f)
             )
+        }
+    }
+}
+
+@Composable
+private fun SelectedSetlistTrackRow(
+    index: Int,
+    total: Int,
+    song: Song?,
+    fallbackId: String,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(BoardPmColors.Panel)
+            .border(1.dp, BoardPmColors.Border)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "${index + 1}.",
+            color = BoardPmColors.AccentOrange,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(28.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = song?.name ?: fallbackId,
+                color = BoardPmColors.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (song != null && song.artist.isNotBlank()) {
+                Text(
+                    text = "${song.artist} · ${song.rhythm} · ${song.bpm}",
+                    color = BoardPmColors.TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        SmallReorderButton(label = "▲", enabled = index > 0, onClick = onMoveUp)
+        Spacer(modifier = Modifier.width(6.dp))
+        SmallReorderButton(label = "▼", enabled = index < total - 1, onClick = onMoveDown)
+        Spacer(modifier = Modifier.width(6.dp))
+        SmallReorderButton(label = "X", textColor = BoardPmColors.DangerRed, enabled = true, onClick = onRemove)
+    }
+}
+
+@Composable
+private fun CatalogAddRow(song: Song, onAdd: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(BoardPmColors.Bg)
+            .border(1.dp, Color(0xFF242424))
+            .clickable(role = Role.Button, onClick = onAdd)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = song.name,
+                color = BoardPmColors.TextPrimary,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val sub = listOf(song.artist, "${song.rhythm} · ${song.bpm} BPM")
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+            Text(
+                text = sub,
+                color = BoardPmColors.TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .background(BoardPmColors.Panel)
+                .border(1.dp, BoardPmColors.AccentOrange),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = "+", color = BoardPmColors.AccentOrange, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

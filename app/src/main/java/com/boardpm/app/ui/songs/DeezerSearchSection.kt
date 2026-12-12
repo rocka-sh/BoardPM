@@ -1,4 +1,4 @@
-package com.boardpm.app.ui
+package com.boardpm.app.ui.songs
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
@@ -27,6 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.boardpm.app.data.SongSearchResult
+import com.boardpm.app.ui.theme.BoardPmColors
+import com.boardpm.app.ui.theme.HorizontalLine
 
 @Composable
 internal fun SearchMagnifierButton(
