@@ -44,8 +44,9 @@ class FileSongRepository(
         val cleanArtist = input.artist.trim()
         val cleanAlbum = input.album.trim()
         val cleanChords = input.chords.trim()
-        val cleanTonalidad = input.tonalidad.trim()
-        val cleanInstrumento = input.instrumento.trim()
+        val cleanKey = input.key.trim()
+        val cleanInstrument = input.instrument.trim()
+        val cleanStrings = input.stringCount?.takeIf { it in 1..12 }
         val cleanRhythm = input.rhythm.trim().ifBlank { "4/4" }
         val cleanBpm = input.bpm.coerceIn(Song.MIN_BPM, Song.MAX_BPM)
 
@@ -59,8 +60,9 @@ class FileSongRepository(
             artist = cleanArtist,
             album = cleanAlbum,
             chords = cleanChords,
-            tonalidad = cleanTonalidad,
-            instrumento = cleanInstrumento,
+            tonalidad = cleanKey,
+            instrumento = cleanInstrument,
+            cuerdas = cleanStrings,
             rhythm = cleanRhythm,
             bpm = cleanBpm
         )
@@ -74,8 +76,9 @@ class FileSongRepository(
             artist = cleanArtist,
             album = cleanAlbum,
             chords = cleanChords,
-            tonalidad = cleanTonalidad,
-            instrumento = cleanInstrumento,
+            key = cleanKey,
+            instrument = cleanInstrument,
+            stringCount = cleanStrings,
             rhythm = cleanRhythm,
             bpm = cleanBpm,
             directory = dir,
@@ -93,8 +96,9 @@ class FileSongRepository(
         val cleanArtist = input.artist.trim()
         val cleanAlbum = input.album.trim()
         val cleanChords = input.chords.trim()
-        val cleanTonalidad = input.tonalidad.trim()
-        val cleanInstrumento = input.instrumento.trim()
+        val cleanKey = input.key.trim()
+        val cleanInstrument = input.instrument.trim()
+        val cleanStrings = input.stringCount?.takeIf { it in 1..12 }
         val cleanRhythm = input.rhythm.trim().ifBlank { "4/4" }
         val cleanBpm = input.bpm.coerceIn(Song.MIN_BPM, Song.MAX_BPM)
 
@@ -103,8 +107,9 @@ class FileSongRepository(
             artist = cleanArtist,
             album = cleanAlbum,
             chords = cleanChords,
-            tonalidad = cleanTonalidad,
-            instrumento = cleanInstrumento,
+            tonalidad = cleanKey,
+            instrumento = cleanInstrument,
+            cuerdas = cleanStrings,
             rhythm = cleanRhythm,
             bpm = cleanBpm
         )
@@ -135,8 +140,9 @@ class FileSongRepository(
             artist = cleanArtist,
             album = cleanAlbum,
             chords = cleanChords,
-            tonalidad = cleanTonalidad,
-            instrumento = cleanInstrumento,
+            key = cleanKey,
+            instrument = cleanInstrument,
+            stringCount = cleanStrings,
             rhythm = cleanRhythm,
             bpm = cleanBpm,
             coverFile = updatedCover
@@ -293,8 +299,9 @@ class FileSongRepository(
             artist = dto.artist.orEmpty().trim(),
             album = dto.album.orEmpty().trim(),
             chords = dto.chords.orEmpty().trim(),
-            tonalidad = dto.tonalidad.orEmpty().trim(),
-            instrumento = (dto.instrumento ?: dto.instrument).orEmpty().trim(),
+            key = (dto.tonalidad ?: dto.key).orEmpty().trim(),
+            instrument = (dto.instrumento ?: dto.instrument).orEmpty().trim(),
+            stringCount = (dto.cuerdas ?: dto.strings)?.takeIf { it in 1..12 },
             rhythm = dto.rhythm?.takeIf { it.isNotBlank() }?.trim() ?: "4/4",
             bpm = (dto.bpm ?: 120).coerceIn(Song.MIN_BPM, Song.MAX_BPM),
             directory = dir,
@@ -322,68 +329,67 @@ class FileSongRepository(
     }
 
     private fun seedSampleSongs() {
-        val samples = listOf(
-            Triple(
-                "01_ejemplo_rock",
-                SongJsonDto(
-                    name = "Ejemplo Rock",
-                    artist = "Mi Banda",
-                    album = "Ensayos Vol. 1",
-                    chords = "Am - F - C - G",
-                    tonalidad = "Am",
-                    instrumento = "guitar",
-                    rhythm = "4/4",
-                    bpm = 120
-                ),
-                """
-                |// Notebook .tnb de ejemplo (guitarra 4/4 heredado del JSON)
-                |# Intro y Acordes
-                |Progresión principal: **Am - F - C - G**
-                |
-                |${'$'}intro@tabs{
-                |  [E0, A0, D2, (E0, A2, D2)],
-                |  [A3~, Ax, D2, -]
-                |}
-                |
-                |# Partitura (Clave de Sol)
-                |${'$'}melodia@part(4/4){ [E4, G4, A4, C5] }
-                |
-                |Repetimos la intro:
-                |${'$'}intro
-                """.trimMargin()
-            ),
-            Triple(
-                "02_ejemplo_vals",
-                SongJsonDto(
-                    name = "Ejemplo Vals",
-                    artist = "Mi Banda",
-                    album = "",
-                    chords = "Em - C - G - D",
-                    tonalidad = "Em",
-                    instrumento = "bass",
-                    rhythm = "3/4",
-                    bpm = 96
-                ),
-                """
-                |#!bass(3/4)
-                |// Bajo en 3/4 con clave de Fa por defecto
-                |# Base de bajo
-                |${'$'}base@tabs{ [E0, A3, G0], [D0, -, A2~] }
-                |
-                |${'$'}notas@part{ [E2, C3, G2] }
-                |
-                |Vuelta 2:
-                |${'$'}base
-                """.trimMargin()
-            )
+        val dto = SongJsonDto(
+            name = "Ejemplo Rock",
+            artist = "Mi Banda",
+            album = "Ensayos Vol. 1",
+            chords = "Am - F - C - G",
+            tonalidad = "Am",
+            instrumento = "guitar",
+            cuerdas = 6,
+            rhythm = "4/4",
+            bpm = 120
         )
 
-        samples.forEach { (folderName, dto, sampleNotes) ->
-            val dir = File(songsDir, folderName)
-            if (dir.mkdirs() || dir.isDirectory) {
-                File(dir, SONG_JSON_NAME).writeText(gson.toJson(dto), Charsets.UTF_8)
-                File(dir, LINEA_TNB_NAME).writeText(sampleNotes, Charsets.UTF_8)
-            }
+        val showcaseTnb = """
+            |// Archivo demo completo .tnb (sin audio ni imagen externos)
+            |# Ejemplo Rock — Guía completa .tnb
+            |Progresión: **Am - F - C - G** (*todos los elementos soportados*)
+            |
+            |## 1. Tab de Bajo (5 cuerdas, técnicas, duraciones y sostén ~)
+            |${'$'}bajo@tabs:bass(4/4, 5){
+            |  [hB0, A5h7, A7p5, E3/5],
+            |  [D7\5:1, G5b7r5:1, G5v:0.5, Bx:0.25, G<12>:0.25, -:1],
+            |  [(A2, D2):2, /E3:1, pA5:1],
+            |  [E0, ~, ~, ~],
+            |  [~, A2:1, A3:0.5, A5:0.5, -:1]
+            |}
+            |
+            |## 2. Tab de Guitarra (7 cuerdas, E vs e, acordes y técnicas)
+            |${'$'}guitarra@tabs:guitar(4/4, 7){
+            |  [E0:1, e5:1, (E0, A2, D2):1.5, Ex:0.5],
+            |  [G7b9r7v:1, A5h7p5:0.5, e<12>:0.5, /b2:1, -:1],
+            |  [e0:3, ~],
+            |  [~, B3:1, G2:1, -:1]
+            |}
+            |
+            |## 3. Partitura Clave de Sol (ligadura entre compases y figuras)
+            |${'$'}sol@part:G(4/4){
+            |  [E4, ~, ~, ~],
+            |  [~, C5:1, F#4:0.5, Bb4:0.5, (C4, E4, G4):1],
+            |  [D5:3, -]
+            |}
+            |
+            |## 4. Partitura Clave de Fa
+            |${'$'}fa@part:F(4/4){
+            |  [E2, ~, ~, ~],
+            |  [~, G2:1, (E2, B2):1, -:1]
+            |}
+            |
+            |## 5. Partitura de Fa a Sol (Doble Clave automática)
+            |${'$'}faASol@part:F(4/4){
+            |  [E2:2, B2:2],
+            |  [C4:1, E4:1, G5:1, B6:1]
+            |}
+            |
+            |## 6. Reuso de variable (${'$'}bajo)
+            |${'$'}bajo
+        """.trimMargin()
+
+        val dir = File(songsDir, "01_ejemplo_rock")
+        if (dir.mkdirs() || dir.isDirectory) {
+            File(dir, SONG_JSON_NAME).writeText(gson.toJson(dto), Charsets.UTF_8)
+            File(dir, LINEA_TNB_NAME).writeText(showcaseTnb, Charsets.UTF_8)
         }
     }
 
@@ -393,8 +399,11 @@ class FileSongRepository(
         val album: String? = null,
         val chords: String? = null,
         val tonalidad: String? = null,
+        val key: String? = null,
         val instrumento: String? = null,
         val instrument: String? = null,
+        val cuerdas: Int? = null,
+        val strings: Int? = null,
         val rhythm: String? = null,
         val bpm: Int? = null
     )

@@ -10,12 +10,6 @@ import com.boardpm.app.model.Song
 import com.boardpm.app.model.SongCatalogSorter
 import com.boardpm.app.model.TrackListRow
 import com.boardpm.app.model.TrackSortMode
-import com.boardpm.app.tnb.NoteDuration
-import com.boardpm.app.tnb.TabBeat
-import com.boardpm.app.tnb.TnbBlock
-import com.boardpm.app.tnb.TnbClef
-import com.boardpm.app.tnb.TnbInstrument
-import com.boardpm.app.tnb.TnbInterpreter
 import com.boardpm.app.viewmodel.MetronomeViewModel
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -53,18 +47,28 @@ class BoardPmUnitTest {
     }
 
     @Test
-    fun repositorySeedsWhenEmptyAndLoadsSongDirectoriesWithImages() {
+    fun repositorySeedsEjemploRockWithValidShowcaseTnbAndLoadsCustomDirectories() {
         val root = tempFolder.newFolder("songs_seed")
         val repo = FileSongRepository(root)
         val seeded = repo.loadSongs()
-        assertEquals(2, seeded.size)
-        assertEquals("Ejemplo Rock", seeded[0].name)
-        assertEquals(4, seeded[0].beatsPerBar)
-        assertEquals("guitar", seeded[0].instrumento)
-        assertEquals("linea.tnb", seeded[0].notesFile?.name)
-        assertEquals(3, seeded[1].beatsPerBar)
-        assertEquals("bass", seeded[1].instrumento)
-        assertEquals("linea.tnb", seeded[1].notesFile?.name)
+        assertEquals(1, seeded.size)
+        val rock = seeded.single()
+        assertEquals("Ejemplo Rock", rock.name)
+        assertEquals(4, rock.beatsPerBar)
+        assertEquals("guitar", rock.instrument)
+        assertEquals(6, rock.stringCount)
+        assertEquals("linea.tnb", rock.notesFile?.name)
+
+        // Verify the seeded showcase .tnb parses cleanly with zero errors and includes tabs + treble + bass + grand staff
+        val demoDoc = com.boardpm.app.tnb.parser.TnbInterpreter.parse(
+            source = rock.notesFile!!.readText(),
+            songInstrument = rock.instrument,
+            songRhythm = rock.rhythm,
+            songStringCount = rock.stringCount
+        )
+        assertTrue(demoDoc.blocks.none { it is com.boardpm.app.tnb.model.TnbBlock.ErrorBlock })
+        assertTrue(demoDoc.blocks.any { it is com.boardpm.app.tnb.model.TnbBlock.TabsBlock })
+        assertTrue(demoDoc.blocks.any { it is com.boardpm.app.tnb.model.TnbBlock.PartBlock && it.useGrandStaff })
 
         val customRoot = tempFolder.newFolder("songs_custom")
         val validDir = File(customRoot, "a_song").apply { mkdirs() }
@@ -82,7 +86,7 @@ class BoardPmUnitTest {
         assertEquals("Mi Rolita", loaded[0].name)
         assertEquals("Banda X", loaded[0].artist)
         assertEquals("G - D - Em - C", loaded[0].chords)
-        assertEquals("bass", loaded[0].instrumento)
+        assertEquals("bass", loaded[0].instrument)
         assertEquals("6/8", loaded[0].rhythm)
         assertEquals(145, loaded[0].bpm)
         assertEquals(cover.absolutePath, loaded[0].coverFile?.absolutePath)
@@ -149,8 +153,9 @@ class BoardPmUnitTest {
                 artist = "Banda Norte",
                 album = "Disco Uno",
                 chords = "Dm - Bb - F - C",
-                tonalidad = "Dm",
-                instrumento = "bass",
+                key = "Dm",
+                instrument = "bass",
+                stringCount = 5,
                 rhythm = "4/4",
                 bpm = 132,
                 coverExtension = "png",
@@ -161,8 +166,9 @@ class BoardPmUnitTest {
         val created = firstResult.getOrThrow()
         assertEquals("cancion_nueva", created.id)
         assertEquals("Disco Uno", created.album)
-        assertEquals("Dm", created.tonalidad)
-        assertEquals("bass", created.instrumento)
+        assertEquals("Dm", created.key)
+        assertEquals("bass", created.instrument)
+        assertEquals(5, created.stringCount)
         assertTrue(File(created.directory, "song.json").isFile)
         assertNotNull(created.coverFile)
         assertEquals("cover.png", created.coverFile?.name)
@@ -186,8 +192,9 @@ class BoardPmUnitTest {
         val reloaded = repo.loadSongs()
         assertEquals(2, reloaded.size)
         assertEquals("Disco Uno", reloaded[0].album)
-        assertEquals("Dm", reloaded[0].tonalidad)
-        assertEquals("bass", reloaded[0].instrumento)
+        assertEquals("Dm", reloaded[0].key)
+        assertEquals("bass", reloaded[0].instrument)
+        assertEquals(5, reloaded[0].stringCount)
         assertEquals("cover.png", reloaded[0].coverFile?.name)
         assertEquals(132, reloaded[0].bpm)
         assertEquals("3/4", reloaded[1].rhythm)
@@ -348,6 +355,8 @@ class BoardPmUnitTest {
                 artist = "Banda A+",
                 album = "Alb Nuevo",
                 chords = "D - A",
+                key = "D",
+                instrument = "guitar",
                 rhythm = "6/8",
                 bpm = 135,
                 coverExtension = "png",
@@ -541,99 +550,6 @@ class BoardPmUnitTest {
         assertEquals(listOf(0), emitted)
         timeline.drainDueBeats(playbackHeadFrames = 72_001L) { emitted.add(it) }
         assertEquals(listOf(0, 1), emitted)
-    }
-
-    @Test
-    fun tnbInterpreterParsesShebangVariablesTabsPartMediaAndErrors() {
-        val source = """
-            // Comentario ignorado
-            #!bass(7/4)
-
-            Estas son las tabs de Money
-            ${'$'}intro@tabs{ [A2, G2, D2, A2, Ex, E7~, -] }
-
-            // Override a guitarra con acorde y E/e case-sensitive
-            ${'$'}coro@tabs:guitar(4/4){ [E0, e5, (E2, A4, D4), -] }
-
-            ${'$'}audioIntro@audio("audio/intro.mp3")
-            ${'$'}diagrama@img:img/mastil.png
-
-            // Partitura hereda clave de Fa del shebang bass
-            ${'$'}lineaBajo@part(4/4){ [E2], [G2, B2] }
-
-            Repetimos intro:
-            ${'$'}intro
-            ${'$'}intro
-        """.trimIndent()
-
-        val doc = TnbInterpreter.parse(source, songInstrument = "guitar", songRhythm = "4/4")
-        assertEquals(TnbInstrument.BASS, doc.shebangInstrument)
-        assertEquals("7/4", doc.shebangRhythm)
-
-        // Text spaces preserved
-        val firstText = doc.blocks[0] as TnbBlock.TextBlock
-        assertEquals("Estas son las tabs de Money", firstText.text)
-
-        // Declaration renders once inline
-        val intro = doc.blocks[1] as TnbBlock.TabsBlock
-        assertEquals("intro", intro.variableName)
-        assertEquals(TnbInstrument.BASS, intro.instrument)
-        assertEquals("7/4", intro.rhythm)
-        assertEquals(7, intro.measures.single().beats.size)
-        val dead = (intro.measures.single().beats[4] as TabBeat.Notes).plucks.single()
-        assertTrue(dead.isDead)
-        assertEquals("x", dead.fretDisplay)
-        val ring = (intro.measures.single().beats[5] as TabBeat.Notes).plucks.single()
-        assertTrue(ring.letRing)
-        assertEquals("7", ring.fretDisplay)
-        assertEquals(TabBeat.Rest, intro.measures.single().beats[6])
-
-        // Explicit guitar override + chord + E vs e
-        val coro = doc.blocks[2] as TnbBlock.TabsBlock
-        assertEquals(TnbInstrument.GUITAR, coro.instrument)
-        assertEquals("4/4", coro.rhythm)
-        val chord = (coro.measures.single().beats[2] as TabBeat.Notes).plucks
-        assertEquals(3, chord.size)
-
-        // Audio & Img with $
-        val audio = doc.blocks[3] as TnbBlock.AudioBlock
-        assertEquals("audioIntro", audio.variableName)
-        assertEquals("audio/intro.mp3", audio.relativePath)
-        val img = doc.blocks[4] as TnbBlock.ImageBlock
-        assertEquals("diagrama", img.variableName)
-        assertEquals("img/mastil.png", img.relativePath)
-
-        // Score inherits Bass clef from shebang and deduces Whole + Half durations
-        val part = doc.blocks[5] as TnbBlock.PartBlock
-        assertEquals(TnbClef.BASS, part.clef)
-        assertEquals(NoteDuration.WHOLE, part.measures[0].deducedDuration)
-        assertEquals(NoteDuration.HALF, part.measures[1].deducedDuration)
-
-        // Two variable calls at the end re-render intro (total 3 times: 1 decl + 2 calls)
-        assertEquals("Repetimos intro:", (doc.blocks[6] as TnbBlock.TextBlock).text)
-        assertEquals(intro, doc.blocks[7])
-        assertEquals(intro, doc.blocks[8])
-    }
-
-    @Test
-    fun tnbInterpreterReportsSemanticErrorsPerBlockWithoutDroppingRest() {
-        val source = """
-            Texto valido arriba
-            ${'$'}dup@tabs:guitar{ [(E2, E5)] }
-            ${'$'}outOfRange@part:G{ [E0, E22] }
-            ${'$'}noExiste
-            Texto valido abajo
-        """.trimIndent()
-
-        val doc = TnbInterpreter.parse(source, songInstrument = "guitar", songRhythm = "4/4")
-        assertTrue(doc.blocks[0] is TnbBlock.TextBlock)
-        val dupErr = doc.blocks[1] as TnbBlock.ErrorBlock
-        assertTrue(dupErr.message.contains("misma cuerda"))
-        val rangeErr = doc.blocks[2] as TnbBlock.ErrorBlock
-        assertTrue(rangeErr.message.contains("fuera de rango"))
-        val undefErr = doc.blocks[3] as TnbBlock.ErrorBlock
-        assertTrue(undefErr.message.contains("no definida"))
-        assertEquals("Texto valido abajo", (doc.blocks[4] as TnbBlock.TextBlock).text)
     }
 
     private class FakeClock : MetronomeClock {

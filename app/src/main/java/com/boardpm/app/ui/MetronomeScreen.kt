@@ -1,7 +1,5 @@
 package com.boardpm.app.ui
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -57,19 +55,6 @@ import com.boardpm.app.model.MetronomeUiState
 import com.boardpm.app.model.Song
 import java.io.File
 
-private val BgColor = Color(0xFF0E0E0E)
-private val PanelColor = Color(0xFF141414)
-private val DrawerBgColor = Color(0xFF121212)
-private val ActivePlayColor = Color(0xFF232323)
-private val BorderColor = Color(0xFF333333)
-private val TextPrimary = Color(0xFFF2F2F2)
-private val TextSecondary = Color(0xFF9E9E9E)
-private val BeatAccentOn = Color(0xFFFF5252)
-private val BeatRegularOn = Color(0xFFF2F2F2)
-private val BeatOff = Color(0xFF1E1E1E)
-private val LineaOrange = Color(0xFFE67E22)
-private val ScrimColor = Color(0xA6000000)
-
 @Composable
 fun MetronomeScreen(
     state: MetronomeUiState,
@@ -88,7 +73,6 @@ fun MetronomeScreen(
 ) {
     var drawerOpen by remember { mutableStateOf(false) }
 
-    // Ensure drawer cannot remain open once live setlist mode starts
     val isSetlistMode = state.isSetlistMode
     if (isSetlistMode && drawerOpen) {
         drawerOpen = false
@@ -101,7 +85,7 @@ fun MetronomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgColor)
+            .background(BoardPmColors.Bg)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -118,9 +102,7 @@ fun MetronomeScreen(
                 onExitSetlistClick = onExitSetlistClick,
                 onOpenLineaClick = onOpenLineaClick,
                 onOpenTracksClick = onOpenTracksClick,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                modifier = Modifier.weight(1f).fillMaxWidth()
             )
 
             BottomControlsSection(
@@ -140,16 +122,11 @@ fun MetronomeScreen(
             )
         }
 
-        // Dimmed backdrop behind the sliding menu drawer
-        AnimatedVisibility(
-            visible = drawerOpen && !isSetlistMode,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
+        AnimatedVisibility(visible = drawerOpen && !isSetlistMode, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(ScrimColor)
+                    .background(BoardPmColors.Scrim)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -158,7 +135,6 @@ fun MetronomeScreen(
             )
         }
 
-        // Sliding menu drawer covering part of the screen
         AnimatedVisibility(
             visible = drawerOpen && !isSetlistMode,
             enter = slideInHorizontally(initialOffsetX = { it }),
@@ -188,81 +164,6 @@ fun MetronomeScreen(
     }
 }
 
-@Composable
-private fun SlidingMenuDrawer(
-    onClose: () -> Unit,
-    onAddSongClick: () -> Unit,
-    onCreateSetlistClick: () -> Unit,
-    onViewSetlistsClick: () -> Unit,
-    onPlaySetlistClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxHeight()
-            .fillMaxWidth(0.70f)
-            .background(DrawerBgColor)
-            .border(1.dp, BorderColor)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Menú",
-                color = TextPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .semantics { contentDescription = "Cerrar menú" }
-                    .clickable(role = Role.Button, onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "X",
-                    color = TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        HorizontalLine()
-
-        DrawerMenuItem(label = "Agregar canción", onClick = onAddSongClick)
-        DrawerMenuItem(label = "Crear setlist", onClick = onCreateSetlistClick)
-        DrawerMenuItem(label = "Ver setlist", onClick = onViewSetlistsClick)
-        DrawerMenuItem(label = "Reproducir setlist", onClick = onPlaySetlistClick)
-    }
-}
-
-@Composable
-private fun DrawerMenuItem(
-    label: String,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 18.dp)
-    ) {
-        Text(
-            text = label,
-            color = TextPrimary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium
-        )
-    }
-    HorizontalLine()
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TopSongSection(
@@ -282,43 +183,32 @@ private fun TopSongSection(
 ) {
     Column(
         modifier = modifier
-            .background(BgColor)
+            .background(BoardPmColors.Bg)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Top bar: Hamburger menu in normal mode, or setlist info + "Salir" button in setlist mode
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (isSetlistMode) {
                 Text(
                     text = "Setlist: ${setlistName.orEmpty()} ($setlistPosition/$setlistTotal)",
-                    color = LineaOrange,
+                    color = BoardPmColors.AccentOrange,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-
                 Spacer(modifier = Modifier.width(8.dp))
-
                 Box(
                     modifier = Modifier
                         .height(48.dp)
-                        .background(PanelColor)
-                        .border(1.dp, BeatAccentOn)
+                        .background(BoardPmColors.Panel)
+                        .border(1.dp, BoardPmColors.DangerRed)
                         .semantics { contentDescription = "Salir del setlist" }
                         .clickable(role = Role.Button, onClick = onExitSetlistClick)
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "Salir",
-                        color = BeatAccentOn,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(text = "Salir", color = BoardPmColors.DangerRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Spacer(modifier = Modifier.weight(1f))
@@ -326,17 +216,15 @@ private fun TopSongSection(
             }
         }
 
-        val headerText = if (song == null) {
-            "Sin canciones"
-        } else if (song.artist.isNotBlank()) {
-            "${song.name} - ${song.artist}"
-        } else {
-            song.name
+        val headerText = when {
+            song == null -> "Sin canciones"
+            song.artist.isNotBlank() -> "${song.name} - ${song.artist}"
+            else -> song.name
         }
 
         Text(
             text = headerText,
-            color = TextPrimary,
+            color = BoardPmColors.TextPrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Start,
@@ -348,37 +236,21 @@ private fun TopSongSection(
         Spacer(modifier = Modifier.height(5.dp))
 
         if (song == null) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.TopStart
-            ) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopStart) {
                 Text(
                     text = "Agrega carpetas con song.json en:\n$songsDirPath",
-                    color = TextSecondary,
+                    color = BoardPmColors.TextSecondary,
                     fontSize = 14.sp
                 )
             }
             return@Column
         }
 
-        // Body: Image right below the title on the left; chords, rhythm-BPM, beat lights, and "Linea" on the right
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(
-                modifier = Modifier.weight(0.46f),
-                horizontalAlignment = Alignment.Start
-            ) {
+        Row(modifier = Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Column(modifier = Modifier.weight(0.46f), horizontalAlignment = Alignment.Start) {
                 SongCover(
                     coverFile = song.coverFile,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f)
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -386,8 +258,8 @@ private fun TopSongSection(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isSetlistMode) BgColor else PanelColor)
-                        .border(1.dp, if (isSetlistMode) Color(0xFF222222) else BorderColor)
+                        .background(if (isSetlistMode) BoardPmColors.Bg else BoardPmColors.Panel)
+                        .border(1.dp, if (isSetlistMode) Color(0xFF222222) else BoardPmColors.Border)
                         .semantics { contentDescription = "Abrir lista de pistas" }
                         .clickable(enabled = !isSetlistMode, role = Role.Button, onClick = onOpenTracksClick)
                         .padding(vertical = 13.dp),
@@ -395,7 +267,7 @@ private fun TopSongSection(
                 ) {
                     Text(
                         text = "Pistas",
-                        color = if (isSetlistMode) Color(0xFF4A4A4A) else TextPrimary,
+                        color = if (isSetlistMode) BoardPmColors.TextDisabled else BoardPmColors.TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -411,7 +283,7 @@ private fun TopSongSection(
             ) {
                 Text(
                     text = song.chords.ifBlank { "—" },
-                    color = TextPrimary,
+                    color = BoardPmColors.TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
@@ -421,8 +293,8 @@ private fun TopSongSection(
                 Spacer(modifier = Modifier.height(3.dp))
 
                 Text(
-                    text = "tonalidad : ${song.tonalidad.ifBlank { "—" }}",
-                    color = TextSecondary,
+                    text = "tonalidad : ${song.key.ifBlank { "—" }}",
+                    color = BoardPmColors.TextSecondary,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -432,7 +304,7 @@ private fun TopSongSection(
 
                 Text(
                     text = "${song.rhythm} - ${song.bpm} BPM",
-                    color = TextPrimary,
+                    color = BoardPmColors.TextPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     style = TextStyle(fontFeatureSettings = "tnum"),
@@ -448,11 +320,11 @@ private fun TopSongSection(
                     repeat(song.beatsPerBar) { index ->
                         val lit = isPlaying && index == currentBeat
                         val fillColor = when {
-                            lit && index == 0 -> BeatAccentOn
-                            lit -> BeatRegularOn
-                            else -> BeatOff
+                            lit && index == 0 -> BoardPmColors.DangerRed
+                            lit -> BoardPmColors.TextPrimary
+                            else -> BoardPmColors.BeatOff
                         }
-                        val ringColor = if (lit) fillColor else BorderColor
+                        val ringColor = if (lit) fillColor else BoardPmColors.Border
 
                         Box(
                             modifier = Modifier
@@ -468,18 +340,13 @@ private fun TopSongSection(
 
                 Box(
                     modifier = Modifier
-                        .background(LineaOrange)
+                        .background(BoardPmColors.AccentOrange)
                         .semantics { contentDescription = "Abrir notas Linea" }
                         .clickable(role = Role.Button, onClick = onOpenLineaClick)
                         .padding(horizontal = 24.dp, vertical = 11.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "Linea",
-                        color = BgColor,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(text = "Linea", color = BoardPmColors.Bg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -500,13 +367,12 @@ private fun BottomControlsSection(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
-        // Separated BPM strip split 50/50: "+" above PLAY, "-" above track controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .background(PanelColor)
-                .border(1.dp, BorderColor)
+                .background(BoardPmColors.Panel)
+                .border(1.dp, BoardPmColors.Border)
         ) {
             FlatControlCell(
                 label = "+",
@@ -514,76 +380,55 @@ private fun BottomControlsSection(
                 fontSize = 26,
                 enabled = enabled,
                 onClick = onIncreaseBpm,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
-
             VerticalLine()
-
             FlatControlCell(
                 label = "-",
                 description = "Bajar BPM",
                 fontSize = 26,
                 enabled = enabled,
                 onClick = onDecreaseBpm,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Main controls box split 50/50: PLAY on left, single Up (▲) top-right, single Down (▼) bottom-right
         Row(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(PanelColor)
-                .border(1.dp, BorderColor)
+                .background(BoardPmColors.Panel)
+                .border(1.dp, BoardPmColors.Border)
         ) {
             FlatControlCell(
                 label = if (isPlaying) "STOP" else "PLAY",
                 description = if (isPlaying) "Detener metrónomo" else "Iniciar metrónomo",
                 fontSize = 32,
-                backgroundColor = if (isPlaying) ActivePlayColor else PanelColor,
+                backgroundColor = if (isPlaying) BoardPmColors.ActiveRow else BoardPmColors.Panel,
                 enabled = enabled,
                 onClick = onTogglePlay,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
-
             VerticalLine()
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-            ) {
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 FlatControlCell(
                     label = "▲",
                     description = "Canción anterior",
                     fontSize = 24,
                     enabled = canPrev,
                     onClick = onPrevSong,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 )
-
                 HorizontalLine()
-
                 FlatControlCell(
                     label = "▼",
                     description = "Siguiente canción",
                     fontSize = 24,
                     enabled = canNext,
                     onClick = onNextSong,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }
         }
@@ -597,7 +442,7 @@ private fun FlatControlCell(
     fontSize: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    backgroundColor: Color = PanelColor,
+    backgroundColor: Color = BoardPmColors.Panel,
     enabled: Boolean = true
 ) {
     Box(
@@ -609,7 +454,7 @@ private fun FlatControlCell(
     ) {
         Text(
             text = label,
-            color = if (enabled) TextPrimary else TextSecondary,
+            color = if (enabled) BoardPmColors.TextPrimary else BoardPmColors.TextSecondary,
             fontSize = fontSize.sp,
             fontWeight = FontWeight.Bold
         )
@@ -617,10 +462,7 @@ private fun FlatControlCell(
 }
 
 @Composable
-private fun HamburgerButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun HamburgerButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .size(48.dp)
@@ -630,29 +472,19 @@ private fun HamburgerButton(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         repeat(3) {
-            Box(
-                modifier = Modifier
-                    .width(22.dp)
-                    .height(2.dp)
-                    .background(TextPrimary)
-            )
+            Box(modifier = Modifier.width(22.dp).height(2.dp).background(BoardPmColors.TextPrimary))
         }
     }
 }
 
 @Composable
-private fun SongCover(
-    coverFile: File?,
-    modifier: Modifier = Modifier
-) {
+private fun SongCover(coverFile: File?, modifier: Modifier = Modifier) {
     val bitmap = remember(coverFile?.absolutePath, coverFile?.lastModified()) {
-        coverFile?.let { decodeSampledBitmap(it, reqSizePx = 512) }
+        coverFile?.let { decodeSampledFileBitmap(it, reqMaxSidePx = 512) }
     }
 
     Box(
-        modifier = modifier
-            .background(PanelColor)
-            .border(1.dp, BorderColor),
+        modifier = modifier.background(BoardPmColors.Panel).border(1.dp, BoardPmColors.Border),
         contentAlignment = Alignment.Center
     ) {
         if (bitmap != null) {
@@ -663,49 +495,7 @@ private fun SongCover(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Text(
-                text = "IMG",
-                color = TextSecondary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
+            Text(text = "IMG", color = BoardPmColors.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
     }
-}
-
-@Composable
-private fun HorizontalLine() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(BorderColor)
-    )
-}
-
-@Composable
-private fun VerticalLine() {
-    Box(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(1.dp)
-            .background(BorderColor)
-    )
-}
-
-private fun decodeSampledBitmap(file: File, reqSizePx: Int): Bitmap? {
-    if (!file.isFile) return null
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-    var inSampleSize = 1
-    while (bounds.outWidth / inSampleSize > reqSizePx * 2 &&
-        bounds.outHeight / inSampleSize > reqSizePx * 2
-    ) {
-        inSampleSize *= 2
-    }
-
-    val options = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
-    return BitmapFactory.decodeFile(file.absolutePath, options)
 }

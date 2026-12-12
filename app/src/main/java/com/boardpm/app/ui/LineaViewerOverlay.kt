@@ -42,7 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.boardpm.app.model.Song
-import com.boardpm.app.tnb.TnbInterpreter
+import com.boardpm.app.tnb.parser.TnbInterpreter
 import java.io.File
 
 private val OverlayBg = Color(0xFF0E0E0E)
@@ -77,12 +77,13 @@ fun LineaViewerOverlay(
     var draftText by remember(song.id) { mutableStateOf("") }
     var errorMessage by remember(song.id) { mutableStateOf<String?>(null) }
 
-    val parsedDocument = remember(savedContent, song.instrumento, song.rhythm) {
+    val parsedDocument = remember(savedContent, song.instrument, song.stringCount, song.rhythm) {
         savedContent?.let { source ->
             TnbInterpreter.parse(
                 source = source,
-                songInstrument = song.instrumento,
-                songRhythm = song.rhythm
+                songInstrument = song.instrument,
+                songRhythm = song.rhythm,
+                songStringCount = song.stringCount
             )
         }
     }
