@@ -79,10 +79,20 @@ fun MetronomeScreen(
     onIncreaseBpm: () -> Unit,
     onDecreaseBpm: () -> Unit,
     onAddSongClick: () -> Unit = {},
+    onCreateSetlistClick: () -> Unit = {},
+    onViewSetlistsClick: () -> Unit = {},
+    onPlaySetlistClick: () -> Unit = {},
+    onExitSetlistClick: () -> Unit = {},
     onOpenLineaClick: () -> Unit = {},
     onOpenTracksClick: () -> Unit = {}
 ) {
     var drawerOpen by remember { mutableStateOf(false) }
+
+    // Ensure drawer cannot remain open once live setlist mode starts
+    val isSetlistMode = state.isSetlistMode
+    if (isSetlistMode && drawerOpen) {
+        drawerOpen = false
+    }
 
     BackHandler(enabled = drawerOpen) {
         drawerOpen = false
@@ -100,7 +110,12 @@ fun MetronomeScreen(
                 isPlaying = state.isPlaying,
                 currentBeat = state.currentBeat,
                 songsDirPath = state.songsDirPath,
-                onMenuClick = { drawerOpen = true },
+                isSetlistMode = isSetlistMode,
+                setlistName = state.activeSetlist?.name,
+                setlistPosition = if (isSetlistMode) state.activeSetlistIndex + 1 else 0,
+                setlistTotal = state.activeSetlistSongs.size,
+                onMenuClick = { if (!isSetlistMode) drawerOpen = true },
+                onExitSetlistClick = onExitSetlistClick,
                 onOpenLineaClick = onOpenLineaClick,
                 onOpenTracksClick = onOpenTracksClick,
                 modifier = Modifier
@@ -111,6 +126,8 @@ fun MetronomeScreen(
             BottomControlsSection(
                 isPlaying = state.isPlaying,
                 enabled = state.currentSong != null,
+                canPrev = state.currentSong != null && state.canGoPrevious,
+                canNext = state.currentSong != null && state.canGoNext,
                 onTogglePlay = onTogglePlay,
                 onPrevSong = onPrevSong,
                 onNextSong = onNextSong,
@@ -125,7 +142,7 @@ fun MetronomeScreen(
 
         // Dimmed backdrop behind the sliding menu drawer
         AnimatedVisibility(
-            visible = drawerOpen,
+            visible = drawerOpen && !isSetlistMode,
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -143,7 +160,7 @@ fun MetronomeScreen(
 
         // Sliding menu drawer covering part of the screen
         AnimatedVisibility(
-            visible = drawerOpen,
+            visible = drawerOpen && !isSetlistMode,
             enter = slideInHorizontally(initialOffsetX = { it }),
             exit = slideOutHorizontally(targetOffsetX = { it }),
             modifier = Modifier.align(Alignment.CenterEnd)
@@ -153,6 +170,18 @@ fun MetronomeScreen(
                 onAddSongClick = {
                     drawerOpen = false
                     onAddSongClick()
+                },
+                onCreateSetlistClick = {
+                    drawerOpen = false
+                    onCreateSetlistClick()
+                },
+                onViewSetlistsClick = {
+                    drawerOpen = false
+                    onViewSetlistsClick()
+                },
+                onPlaySetlistClick = {
+                    drawerOpen = false
+                    onPlaySetlistClick()
                 }
             )
         }
@@ -162,7 +191,10 @@ fun MetronomeScreen(
 @Composable
 private fun SlidingMenuDrawer(
     onClose: () -> Unit,
-    onAddSongClick: () -> Unit
+    onAddSongClick: () -> Unit,
+    onCreateSetlistClick: () -> Unit,
+    onViewSetlistsClick: () -> Unit,
+    onPlaySetlistClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -203,22 +235,32 @@ private fun SlidingMenuDrawer(
 
         HorizontalLine()
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onAddSongClick)
-                .padding(horizontal = 16.dp, vertical = 18.dp)
-        ) {
-            Text(
-                text = "Agregar canción",
-                color = TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-
-        HorizontalLine()
+        DrawerMenuItem(label = "Agregar canción", onClick = onAddSongClick)
+        DrawerMenuItem(label = "Crear setlist", onClick = onCreateSetlistClick)
+        DrawerMenuItem(label = "Ver setlist", onClick = onViewSetlistsClick)
+        DrawerMenuItem(label = "Reproducir setlist", onClick = onPlaySetlistClick)
     }
+}
+
+@Composable
+private fun DrawerMenuItem(
+    label: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 18.dp)
+    ) {
+        Text(
+            text = label,
+            color = TextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+    HorizontalLine()
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -228,7 +270,12 @@ private fun TopSongSection(
     isPlaying: Boolean,
     currentBeat: Int,
     songsDirPath: String,
+    isSetlistMode: Boolean,
+    setlistName: String?,
+    setlistPosition: Int,
+    setlistTotal: Int,
     onMenuClick: () -> Unit,
+    onExitSetlistClick: () -> Unit,
     onOpenLineaClick: () -> Unit,
     onOpenTracksClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -238,12 +285,45 @@ private fun TopSongSection(
             .background(BgColor)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Hamburger menu stays anchored top-right; everything else sits below it
-        Box(modifier = Modifier.fillMaxWidth()) {
-            HamburgerButton(
-                onClick = onMenuClick,
-                modifier = Modifier.align(Alignment.TopEnd)
-            )
+        // Top bar: Hamburger menu in normal mode, or setlist info + "Salir" button in setlist mode
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isSetlistMode) {
+                Text(
+                    text = "Setlist: ${setlistName.orEmpty()} ($setlistPosition/$setlistTotal)",
+                    color = LineaOrange,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .background(PanelColor)
+                        .border(1.dp, BeatAccentOn)
+                        .semantics { contentDescription = "Salir del setlist" }
+                        .clickable(role = Role.Button, onClick = onExitSetlistClick)
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Salir",
+                        color = BeatAccentOn,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+                HamburgerButton(onClick = onMenuClick)
+            }
         }
 
         val headerText = if (song == null) {
@@ -306,16 +386,16 @@ private fun TopSongSection(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(PanelColor)
-                        .border(1.dp, BorderColor)
+                        .background(if (isSetlistMode) BgColor else PanelColor)
+                        .border(1.dp, if (isSetlistMode) Color(0xFF222222) else BorderColor)
                         .semantics { contentDescription = "Abrir lista de pistas" }
-                        .clickable(role = Role.Button, onClick = onOpenTracksClick)
+                        .clickable(enabled = !isSetlistMode, role = Role.Button, onClick = onOpenTracksClick)
                         .padding(vertical = 13.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Pistas",
-                        color = TextPrimary,
+                        color = if (isSetlistMode) Color(0xFF4A4A4A) else TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -410,6 +490,8 @@ private fun TopSongSection(
 private fun BottomControlsSection(
     isPlaying: Boolean,
     enabled: Boolean,
+    canPrev: Boolean,
+    canNext: Boolean,
     onTogglePlay: () -> Unit,
     onPrevSong: () -> Unit,
     onNextSong: () -> Unit,
@@ -484,7 +566,7 @@ private fun BottomControlsSection(
                     label = "▲",
                     description = "Canción anterior",
                     fontSize = 24,
-                    enabled = enabled,
+                    enabled = canPrev,
                     onClick = onPrevSong,
                     modifier = Modifier
                         .weight(1f)
@@ -497,7 +579,7 @@ private fun BottomControlsSection(
                     label = "▼",
                     description = "Siguiente canción",
                     fontSize = 24,
-                    enabled = enabled,
+                    enabled = canNext,
                     onClick = onNextSong,
                     modifier = Modifier
                         .weight(1f)

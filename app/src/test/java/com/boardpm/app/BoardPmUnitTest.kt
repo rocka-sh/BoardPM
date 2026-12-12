@@ -1,5 +1,6 @@
 package com.boardpm.app
 
+import com.boardpm.app.audio.BeatTimeline
 import com.boardpm.app.audio.ClickSynth
 import com.boardpm.app.audio.MetronomeClock
 import com.boardpm.app.data.DeezerSongSearch
@@ -9,6 +10,12 @@ import com.boardpm.app.model.Song
 import com.boardpm.app.model.SongCatalogSorter
 import com.boardpm.app.model.TrackListRow
 import com.boardpm.app.model.TrackSortMode
+import com.boardpm.app.tnb.NoteDuration
+import com.boardpm.app.tnb.TabBeat
+import com.boardpm.app.tnb.TnbBlock
+import com.boardpm.app.tnb.TnbClef
+import com.boardpm.app.tnb.TnbInstrument
+import com.boardpm.app.tnb.TnbInterpreter
 import com.boardpm.app.viewmodel.MetronomeViewModel
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -37,11 +44,11 @@ class BoardPmUnitTest {
 
     @Test
     fun clickSynthProducesExactBeatLengthAndAudioSamples() {
-        assertEquals(22_050, ClickSynth.samplesPerBeat(bpm = 120, sampleRate = 44_100))
+        assertEquals(24_000, ClickSynth.samplesPerBeat(bpm = 120, sampleRate = 48_000))
         assertEquals(44_100, ClickSynth.samplesPerBeat(bpm = 60, sampleRate = 44_100))
 
         val click = ClickSynth.generateClick(frequencyHz = 1200.0, amplitude = 0.85, durationMs = 25)
-        assertEquals(1102, click.size)
+        assertEquals(1200, click.size)
         assertTrue(click.any { it != 0.toShort() })
     }
 
@@ -53,17 +60,19 @@ class BoardPmUnitTest {
         assertEquals(2, seeded.size)
         assertEquals("Ejemplo Rock", seeded[0].name)
         assertEquals(4, seeded[0].beatsPerBar)
-        assertEquals("linea.txt", seeded[0].notesFile?.name)
+        assertEquals("guitar", seeded[0].instrumento)
+        assertEquals("linea.tnb", seeded[0].notesFile?.name)
         assertEquals(3, seeded[1].beatsPerBar)
-        assertEquals("linea.txt", seeded[1].notesFile?.name)
+        assertEquals("bass", seeded[1].instrumento)
+        assertEquals("linea.tnb", seeded[1].notesFile?.name)
 
         val customRoot = tempFolder.newFolder("songs_custom")
         val validDir = File(customRoot, "a_song").apply { mkdirs() }
         File(validDir, "song.json").writeText(
-            """{"name":"Mi Rolita","artist":"Banda X","chords":"G - D - Em - C","rhythm":"6/8","bpm":145}"""
+            """{"name":"Mi Rolita","artist":"Banda X","chords":"G - D - Em - C","instrumento":"bass","rhythm":"6/8","bpm":145}"""
         )
         val cover = File(validDir, "cover.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        val tabs = File(validDir, "tabs.txt").apply { writeText("e|--0--3--|") }
+        val tabs = File(validDir, "tabs.tnb").apply { writeText("\$a@tabs{ [E0, A2] }") }
 
         val brokenDir = File(customRoot, "b_corrupt").apply { mkdirs() }
         File(brokenDir, "song.json").writeText("{bad json")
@@ -73,6 +82,7 @@ class BoardPmUnitTest {
         assertEquals("Mi Rolita", loaded[0].name)
         assertEquals("Banda X", loaded[0].artist)
         assertEquals("G - D - Em - C", loaded[0].chords)
+        assertEquals("bass", loaded[0].instrumento)
         assertEquals("6/8", loaded[0].rhythm)
         assertEquals(145, loaded[0].bpm)
         assertEquals(cover.absolutePath, loaded[0].coverFile?.absolutePath)
@@ -95,12 +105,15 @@ class BoardPmUnitTest {
         val fakeClock = FakeClock()
         val vm = MetronomeViewModel(FileSongRepository(root, seedSamplesIfEmpty = false), fakeClock)
 
-        // Start playback and receive beat ticks
+        // Start playback: beat light waits until audio engine emits beat 0
         vm.togglePlay()
         assertTrue(vm.uiState.value.isPlaying)
+        assertEquals(-1, vm.uiState.value.currentBeat)
         assertEquals(100, fakeClock.lastBpm)
         assertEquals(4, fakeClock.lastBeatsPerBar)
 
+        fakeClock.emitBeat(0)
+        assertEquals(0, vm.uiState.value.currentBeat)
         fakeClock.emitBeat(2)
         assertEquals(2, vm.uiState.value.currentBeat)
 
@@ -137,6 +150,7 @@ class BoardPmUnitTest {
                 album = "Disco Uno",
                 chords = "Dm - Bb - F - C",
                 tonalidad = "Dm",
+                instrumento = "bass",
                 rhythm = "4/4",
                 bpm = 132,
                 coverExtension = "png",
@@ -148,6 +162,7 @@ class BoardPmUnitTest {
         assertEquals("cancion_nueva", created.id)
         assertEquals("Disco Uno", created.album)
         assertEquals("Dm", created.tonalidad)
+        assertEquals("bass", created.instrumento)
         assertTrue(File(created.directory, "song.json").isFile)
         assertNotNull(created.coverFile)
         assertEquals("cover.png", created.coverFile?.name)
@@ -172,46 +187,47 @@ class BoardPmUnitTest {
         assertEquals(2, reloaded.size)
         assertEquals("Disco Uno", reloaded[0].album)
         assertEquals("Dm", reloaded[0].tonalidad)
+        assertEquals("bass", reloaded[0].instrumento)
         assertEquals("cover.png", reloaded[0].coverFile?.name)
         assertEquals(132, reloaded[0].bpm)
         assertEquals("3/4", reloaded[1].rhythm)
     }
 
     @Test
-    fun saveSongNotesCreatesOrUpdatesTxtWithoutPausingMetronome() {
+    fun saveSongNotesCreatesOrUpdatesTnbWithoutPausingMetronome() {
         val root = tempFolder.newFolder("songs_notes")
-        val noTxtDir = File(root, "01_sin_txt").apply { mkdirs() }
-        File(noTxtDir, "song.json").writeText(
-            """{"name":"Sin Txt","artist":"Banda","chords":"C - G","rhythm":"4/4","bpm":110}"""
+        val noTnbDir = File(root, "01_sin_tnb").apply { mkdirs() }
+        File(noTnbDir, "song.json").writeText(
+            """{"name":"Sin Tnb","artist":"Banda","chords":"C - G","rhythm":"4/4","bpm":110}"""
         )
 
-        val withTxtDir = File(root, "02_con_txt").apply { mkdirs() }
-        File(withTxtDir, "song.json").writeText(
-            """{"name":"Con Txt","artist":"Banda","chords":"Am - F","rhythm":"4/4","bpm":120}"""
+        val withTnbDir = File(root, "02_con_tnb").apply { mkdirs() }
+        File(withTnbDir, "song.json").writeText(
+            """{"name":"Con Tnb","artist":"Banda","chords":"Am - F","rhythm":"4/4","bpm":120}"""
         )
-        val existingTabs = File(withTxtDir, "tabs.txt").apply { writeText("old tab") }
+        val existingTabs = File(withTnbDir, "tabs.tnb").apply { writeText("\$a@tabs{ [E0] }") }
 
         val repo = FileSongRepository(root, seedSamplesIfEmpty = false)
         val fakeClock = FakeClock()
         val vm = MetronomeViewModel(repo, fakeClock)
 
-        // Start playing, then create a brand-new linea.txt without stopping playback
+        // Start playing, then create a brand-new linea.tnb without stopping playback
         vm.togglePlay()
         assertTrue(vm.uiState.value.isPlaying)
-        val createResult = vm.saveSongNotes("01_sin_txt", "e|--0--3--5--|")
+        val createResult = vm.saveSongNotes("01_sin_tnb", "\$a@tabs{ [E0, A2] }")
         assertTrue(createResult.isSuccess)
         assertTrue(vm.uiState.value.isPlaying)
         assertEquals(0, fakeClock.stoppedCount)
-        val createdFile = File(noTxtDir, "linea.txt")
+        val createdFile = File(noTnbDir, "linea.tnb")
         assertTrue(createdFile.isFile)
-        assertEquals("e|--0--3--5--|", createdFile.readText())
+        assertEquals("\$a@tabs{ [E0, A2] }", createdFile.readText())
         assertEquals(createdFile.absolutePath, vm.uiState.value.currentSong?.notesFile?.absolutePath)
 
-        // Switch to song with existing tabs.txt and edit it in place
-        vm.selectSong("02_con_txt")
-        val updateResult = vm.saveSongNotes("02_con_txt", "updated tab")
+        // Switch to song with existing tabs.tnb and edit it in place
+        vm.selectSong("02_con_tnb")
+        val updateResult = vm.saveSongNotes("02_con_tnb", "\$a@tabs{ [E3] }")
         assertTrue(updateResult.isSuccess)
-        assertEquals("updated tab", existingTabs.readText())
+        assertEquals("\$a@tabs{ [E3] }", existingTabs.readText())
     }
 
     @Test
@@ -311,7 +327,7 @@ class BoardPmUnitTest {
         File(dir1, "song.json").writeText(
             """{"name":"Primera","artist":"Banda A","album":"Alb 1","chords":"C - G","rhythm":"4/4","bpm":100}"""
         )
-        val notes1 = File(dir1, "linea.txt").apply { writeText("tab original") }
+        val notes1 = File(dir1, "linea.tnb").apply { writeText("\$a@tabs{ [E0] }") }
         File(dir1, "cover.jpg").writeBytes(byteArrayOf(1, 2))
 
         val dir2 = File(root, "02_segunda").apply { mkdirs() }
@@ -343,7 +359,7 @@ class BoardPmUnitTest {
         assertEquals(135, fakeClock.lastBpm)
         assertEquals(6, fakeClock.lastBeatsPerBar)
         assertTrue(notes1.isFile)
-        assertEquals("tab original", notes1.readText())
+        assertEquals("\$a@tabs{ [E0] }", notes1.readText())
         assertFalse(File(dir1, "cover.jpg").exists())
         assertTrue(File(dir1, "cover.png").isFile)
 
@@ -410,6 +426,214 @@ class BoardPmUnitTest {
         )
         assertNotNull(detailZeroBpm)
         assertEquals(null, detailZeroBpm?.bpm)
+    }
+
+    @Test
+    fun setlistLifecyclePlaybackOrderAndExitMode() {
+        val songsRoot = tempFolder.newFolder("setlist_songs")
+        val setlistsRoot = tempFolder.newFolder("setlist_files")
+
+        fun writeSong(folder: String, name: String, bpm: Int) {
+            val dir = File(songsRoot, folder).apply { mkdirs() }
+            File(dir, "song.json").writeText(
+                """{"name":"$name","artist":"Banda","chords":"C - G","rhythm":"4/4","bpm":$bpm}"""
+            )
+        }
+        writeSong("01_alpha", "Alpha", 100)
+        writeSong("02_beta", "Beta", 110)
+        writeSong("03_gamma", "Gamma", 120)
+
+        val repo = FileSongRepository(songsRoot, seedSamplesIfEmpty = false, setlistsDir = setlistsRoot)
+        val fakeClock = FakeClock()
+        val vm = MetronomeViewModel(repo, fakeClock)
+
+        // Create a setlist with a custom order: Gamma -> Alpha -> Beta
+        val created = vm.createSetlist("Show Sabado", listOf("03_gamma", "01_alpha", "02_beta"))
+        assertTrue(created.isSuccess)
+        val setlist = created.getOrThrow()
+        assertEquals("Show Sabado", setlist.name)
+        assertEquals(listOf("03_gamma", "01_alpha", "02_beta"), setlist.songIds)
+        assertTrue(File(setlistsRoot, "${setlist.id}.json").isFile)
+
+        // Reload from disk confirms persistence
+        assertEquals(1, repo.loadSetlists().size)
+
+        // Start setlist playback mode
+        val startRes = vm.startSetlist(setlist.id)
+        assertTrue(startRes.isSuccess)
+        assertTrue(vm.uiState.value.isSetlistMode)
+        assertEquals("Gamma", vm.uiState.value.currentSong?.name)
+        assertFalse(vm.uiState.value.canGoPrevious)
+        assertTrue(vm.uiState.value.canGoNext)
+
+        // Playing at start doesn't auto-advance; previousSong at index 0 is a no-op
+        vm.togglePlay()
+        assertTrue(vm.uiState.value.isPlaying)
+        vm.previousSong()
+        assertEquals("Gamma", vm.uiState.value.currentSong?.name)
+        assertTrue(vm.uiState.value.isPlaying)
+
+        // Manual next advances strictly in setlist order (Gamma -> Alpha -> Beta) and stops metronome
+        vm.nextSong()
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals("Alpha", vm.uiState.value.currentSong?.name)
+        assertTrue(vm.uiState.value.canGoPrevious)
+        assertTrue(vm.uiState.value.canGoNext)
+
+        // Adjusting BPM in RAM during setlist mode updates the resolved song and live clock
+        vm.togglePlay()
+        vm.adjustBpm(7)
+        assertEquals(107, vm.uiState.value.currentSong?.bpm)
+        assertEquals(107, fakeClock.lastBpm)
+
+        vm.nextSong()
+        assertEquals("Beta", vm.uiState.value.currentSong?.name)
+        assertTrue(vm.uiState.value.canGoPrevious)
+        assertFalse(vm.uiState.value.canGoNext)
+
+        // Next at end of setlist does not wrap around
+        vm.nextSong()
+        assertEquals("Beta", vm.uiState.value.currentSong?.name)
+
+        // Exit setlist restores normal mode keeping the current song selected
+        vm.exitSetlist()
+        assertFalse(vm.uiState.value.isSetlistMode)
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals("Beta", vm.uiState.value.currentSong?.name)
+
+        // Update and delete setlist
+        val updRes = vm.updateSetlist(setlist.id, "Show Domingo", listOf("01_alpha"))
+        assertTrue(updRes.isSuccess)
+        assertEquals("Show Domingo", vm.uiState.value.setlists.first().name)
+        val delRes = vm.deleteSetlist(setlist.id)
+        assertTrue(delRes.isSuccess)
+        assertTrue(vm.uiState.value.setlists.isEmpty())
+    }
+
+    @Test
+    fun beatTimelineDelaysCallbacksUntilAudioPlaybackHeadReachesEachBeat() {
+        val timeline = BeatTimeline(sampleRate = 48_000)
+        val accent = shortArrayOf(100, 50)
+        val regular = shortArrayOf(40, 20)
+        val chunk = ShortArray(240) // 5 ms at 48 kHz
+        val emitted = mutableListOf<Int>()
+
+        // Simulate 1 second of idle standby silence already written (48,000 frames),
+        // then instant reset at frame 48,000 when the musician hits PLAY.
+        timeline.reset(startFrame = 48_000L)
+
+        // At 120 BPM (24,000 samples/beat at 48 kHz), pre-buffering 120 chunks (~600 ms)
+        // writes beat 0 at frame 48,000 and beat 1 at frame 72,000.
+        repeat(120) {
+            timeline.fillChunk(chunk, bpm = 120, beatsPerBar = 4, accentClick = accent, regularClick = regular)
+        }
+
+        // Hardware head is still at 48,000 (hasn't reached the new beat 0 frame yet): no LED fires.
+        timeline.drainDueBeats(playbackHeadFrames = 48_000L) { emitted.add(it) }
+        assertTrue(emitted.isEmpty())
+
+        // Hardware starts playing frame 48,000 -> beat 0 fires now, beat 1 still waits.
+        timeline.drainDueBeats(playbackHeadFrames = 48_120L) { emitted.add(it) }
+        assertEquals(listOf(0), emitted)
+
+        // Hardware reaches frame 72,000 -> beat 1 fires at 72,001.
+        timeline.drainDueBeats(playbackHeadFrames = 72_000L) { emitted.add(it) }
+        assertEquals(listOf(0), emitted)
+        timeline.drainDueBeats(playbackHeadFrames = 72_001L) { emitted.add(it) }
+        assertEquals(listOf(0, 1), emitted)
+    }
+
+    @Test
+    fun tnbInterpreterParsesShebangVariablesTabsPartMediaAndErrors() {
+        val source = """
+            // Comentario ignorado
+            #!bass(7/4)
+
+            Estas son las tabs de Money
+            ${'$'}intro@tabs{ [A2, G2, D2, A2, Ex, E7~, -] }
+
+            // Override a guitarra con acorde y E/e case-sensitive
+            ${'$'}coro@tabs:guitar(4/4){ [E0, e5, (E2, A4, D4), -] }
+
+            ${'$'}audioIntro@audio("audio/intro.mp3")
+            ${'$'}diagrama@img:img/mastil.png
+
+            // Partitura hereda clave de Fa del shebang bass
+            ${'$'}lineaBajo@part(4/4){ [E2], [G2, B2] }
+
+            Repetimos intro:
+            ${'$'}intro
+            ${'$'}intro
+        """.trimIndent()
+
+        val doc = TnbInterpreter.parse(source, songInstrument = "guitar", songRhythm = "4/4")
+        assertEquals(TnbInstrument.BASS, doc.shebangInstrument)
+        assertEquals("7/4", doc.shebangRhythm)
+
+        // Text spaces preserved
+        val firstText = doc.blocks[0] as TnbBlock.TextBlock
+        assertEquals("Estas son las tabs de Money", firstText.text)
+
+        // Declaration renders once inline
+        val intro = doc.blocks[1] as TnbBlock.TabsBlock
+        assertEquals("intro", intro.variableName)
+        assertEquals(TnbInstrument.BASS, intro.instrument)
+        assertEquals("7/4", intro.rhythm)
+        assertEquals(7, intro.measures.single().beats.size)
+        val dead = (intro.measures.single().beats[4] as TabBeat.Notes).plucks.single()
+        assertTrue(dead.isDead)
+        assertEquals("x", dead.fretDisplay)
+        val ring = (intro.measures.single().beats[5] as TabBeat.Notes).plucks.single()
+        assertTrue(ring.letRing)
+        assertEquals("7", ring.fretDisplay)
+        assertEquals(TabBeat.Rest, intro.measures.single().beats[6])
+
+        // Explicit guitar override + chord + E vs e
+        val coro = doc.blocks[2] as TnbBlock.TabsBlock
+        assertEquals(TnbInstrument.GUITAR, coro.instrument)
+        assertEquals("4/4", coro.rhythm)
+        val chord = (coro.measures.single().beats[2] as TabBeat.Notes).plucks
+        assertEquals(3, chord.size)
+
+        // Audio & Img with $
+        val audio = doc.blocks[3] as TnbBlock.AudioBlock
+        assertEquals("audioIntro", audio.variableName)
+        assertEquals("audio/intro.mp3", audio.relativePath)
+        val img = doc.blocks[4] as TnbBlock.ImageBlock
+        assertEquals("diagrama", img.variableName)
+        assertEquals("img/mastil.png", img.relativePath)
+
+        // Score inherits Bass clef from shebang and deduces Whole + Half durations
+        val part = doc.blocks[5] as TnbBlock.PartBlock
+        assertEquals(TnbClef.BASS, part.clef)
+        assertEquals(NoteDuration.WHOLE, part.measures[0].deducedDuration)
+        assertEquals(NoteDuration.HALF, part.measures[1].deducedDuration)
+
+        // Two variable calls at the end re-render intro (total 3 times: 1 decl + 2 calls)
+        assertEquals("Repetimos intro:", (doc.blocks[6] as TnbBlock.TextBlock).text)
+        assertEquals(intro, doc.blocks[7])
+        assertEquals(intro, doc.blocks[8])
+    }
+
+    @Test
+    fun tnbInterpreterReportsSemanticErrorsPerBlockWithoutDroppingRest() {
+        val source = """
+            Texto valido arriba
+            ${'$'}dup@tabs:guitar{ [(E2, E5)] }
+            ${'$'}outOfRange@part:G{ [E0, E22] }
+            ${'$'}noExiste
+            Texto valido abajo
+        """.trimIndent()
+
+        val doc = TnbInterpreter.parse(source, songInstrument = "guitar", songRhythm = "4/4")
+        assertTrue(doc.blocks[0] is TnbBlock.TextBlock)
+        val dupErr = doc.blocks[1] as TnbBlock.ErrorBlock
+        assertTrue(dupErr.message.contains("misma cuerda"))
+        val rangeErr = doc.blocks[2] as TnbBlock.ErrorBlock
+        assertTrue(rangeErr.message.contains("fuera de rango"))
+        val undefErr = doc.blocks[3] as TnbBlock.ErrorBlock
+        assertTrue(undefErr.message.contains("no definida"))
+        assertEquals("Texto valido abajo", (doc.blocks[4] as TnbBlock.TextBlock).text)
     }
 
     private class FakeClock : MetronomeClock {

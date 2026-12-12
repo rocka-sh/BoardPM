@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.boardpm.app.model.Song
+import com.boardpm.app.tnb.TnbInterpreter
 import java.io.File
 
 private val OverlayBg = Color(0xFF0E0E0E)
@@ -58,15 +59,15 @@ fun LineaViewerOverlay(
     onSaveNotes: (String) -> Result<Unit>,
     onClose: () -> Unit
 ) {
-    // Re-check song directory if notesFile was null so newly copied .txt files work immediately.
-    val txtFile = remember(song.id, song.notesFile?.absolutePath) {
-        song.notesFile?.takeIf { it.isFile } ?: findFirstTxtInDirectory(song.directory)
+    // Re-check song directory if notesFile was null so newly copied .tnb files work immediately.
+    val tnbFile = remember(song.id, song.notesFile?.absolutePath) {
+        song.notesFile?.takeIf { it.isFile } ?: findFirstTnbInDirectory(song.directory)
     }
 
-    var savedContent by remember(song.id, txtFile?.absolutePath, txtFile?.lastModified()) {
+    var savedContent by remember(song.id, tnbFile?.absolutePath, tnbFile?.lastModified()) {
         mutableStateOf(
-            if (txtFile != null) {
-                runCatching { txtFile.readText(Charsets.UTF_8) }.getOrNull()
+            if (tnbFile != null) {
+                runCatching { tnbFile.readText(Charsets.UTF_8) }.getOrNull()
             } else {
                 null
             }
@@ -75,6 +76,16 @@ fun LineaViewerOverlay(
     var isEditing by remember(song.id) { mutableStateOf(false) }
     var draftText by remember(song.id) { mutableStateOf("") }
     var errorMessage by remember(song.id) { mutableStateOf<String?>(null) }
+
+    val parsedDocument = remember(savedContent, song.instrumento, song.rhythm) {
+        savedContent?.let { source ->
+            TnbInterpreter.parse(
+                source = source,
+                songInstrument = song.instrumento,
+                songRhythm = song.rhythm
+            )
+        }
+    }
 
     BackHandler {
         if (isEditing) {
@@ -110,9 +121,9 @@ fun LineaViewerOverlay(
                 )
                 Text(
                     text = when {
-                        isEditing -> "Editando ${txtFile?.name ?: "linea.txt"}"
-                        txtFile != null -> txtFile.name
-                        else -> "Sin archivo .txt"
+                        isEditing -> "Editando ${tnbFile?.name ?: "linea.tnb"}"
+                        tnbFile != null -> tnbFile.name
+                        else -> "Sin archivo .tnb"
                     },
                     color = OverlayMuted,
                     fontSize = 12.sp,
@@ -174,7 +185,6 @@ fun LineaViewerOverlay(
                     )
                 }
             } else {
-                // Pencil edit button right next to the X close button
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -248,7 +258,7 @@ fun LineaViewerOverlay(
             ) {
                 if (draftText.isEmpty()) {
                     Text(
-                        text = "Escribe tus tablaturas o notas aquí...",
+                        text = "#!guitar(4/4)\n\$intro@tabs{ [E0, A2, (E0, A2, D2), -] }",
                         color = OverlayMuted,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 14.sp
@@ -267,24 +277,14 @@ fun LineaViewerOverlay(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-        } else if (savedContent != null) {
-            Box(
+        } else if (parsedDocument != null) {
+            TnbNotebookView(
+                document = parsedDocument,
+                songDirectory = song.directory,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .horizontalScroll(rememberScrollState())
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = savedContent.orEmpty(),
-                    color = OverlayText,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    softWrap = false
-                )
-            }
+            )
         } else {
             Box(
                 modifier = Modifier
@@ -294,7 +294,7 @@ fun LineaViewerOverlay(
                 contentAlignment = Alignment.TopStart
             ) {
                 Text(
-                    text = "No se encontró ningún archivo .txt en esta canción.\n\nToca el ícono ✎ arriba para crear uno ahora, o coloca un .txt en:\n${song.directory.absolutePath}",
+                    text = "No se encontró ningún archivo .tnb en esta canción.\n\nToca el ícono ✎ arriba para crear linea.tnb ahora, o coloca un .tnb en:\n${song.directory.absolutePath}",
                     color = OverlayMuted,
                     fontSize = 14.sp,
                     lineHeight = 20.sp
@@ -304,9 +304,9 @@ fun LineaViewerOverlay(
     }
 }
 
-private fun findFirstTxtInDirectory(dir: File): File? {
+private fun findFirstTnbInDirectory(dir: File): File? {
     val files = dir.listFiles { file ->
-        file.isFile && file.extension.equals("txt", ignoreCase = true)
+        file.isFile && file.extension.equals("tnb", ignoreCase = true)
     }.orEmpty()
     if (files.isEmpty()) return null
     return files.firstOrNull { it.nameWithoutExtension.equals("linea", ignoreCase = true) }

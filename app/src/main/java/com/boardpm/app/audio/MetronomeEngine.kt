@@ -2,18 +2,20 @@ package com.boardpm.app.audio
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Process
 import com.boardpm.app.model.Song
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
 object ClickSynth {
-    const val SAMPLE_RATE = 44_100
+    const val DEFAULT_SAMPLE_RATE = 48_000
 
-    fun samplesPerBeat(bpm: Int, sampleRate: Int = SAMPLE_RATE): Int {
+    fun samplesPerBeat(bpm: Int, sampleRate: Int = DEFAULT_SAMPLE_RATE): Int {
         val clampedBpm = bpm.coerceIn(Song.MIN_BPM, Song.MAX_BPM)
         return ((sampleRate.toLong() * 60L) / clampedBpm).toInt().coerceAtLeast(1)
     }
@@ -23,7 +25,7 @@ object ClickSynth {
         frequencyHz: Double,
         amplitude: Double,
         durationMs: Int = 25,
-        sampleRate: Int = SAMPLE_RATE
+        sampleRate: Int = DEFAULT_SAMPLE_RATE
     ): ShortArray {
         val totalSamples = ((sampleRate.toLong() * durationMs) / 1000L).toInt().coerceAtLeast(1)
         val attackSamples = (sampleRate / 1000).coerceAtLeast(1) // 1 ms fade-in avoids speaker pop
@@ -42,18 +44,71 @@ object ClickSynth {
     }
 }
 
+/**
+ * Generates PCM chunks and delays beat callbacks until AudioTrack's playback head
+ * actually reaches each beat's starting frame, keeping LEDs synced with audio.
+ */
+internal class BeatTimeline(
+    private val sampleRate: Int = ClickSynth.DEFAULT_SAMPLE_RATE
+) {
+    private data class ScheduledBeat(val frame: Long, val beatIndex: Int)
+
+    private val scheduled = ArrayDeque<ScheduledBeat>()
+    private var currentFrame: Long = 0L
+    private var beatIndex: Int = 0
+    private var sampleInBeat: Int = 0
+
+    fun reset(startFrame: Long = 0L) {
+        scheduled.clear()
+        currentFrame = startFrame
+        beatIndex = 0
+        sampleInBeat = 0
+    }
+
+    fun fillChunk(
+        chunk: ShortArray,
+        bpm: Int,
+        beatsPerBar: Int,
+        accentClick: ShortArray,
+        regularClick: ShortArray
+    ) {
+        val totalBeatSamples = ClickSynth.samplesPerBeat(bpm, sampleRate)
+        val beats = beatsPerBar.coerceIn(1, 16)
+        if (beatIndex >= beats) {
+            beatIndex = 0
+        }
+
+        for (i in chunk.indices) {
+            if (sampleInBeat == 0) {
+                scheduled.addLast(ScheduledBeat(frame = currentFrame + i, beatIndex = beatIndex))
+            }
+            val click = if (beatIndex == 0) accentClick else regularClick
+            chunk[i] = if (sampleInBeat < click.size) click[sampleInBeat] else 0
+
+            sampleInBeat++
+            if (sampleInBeat >= totalBeatSamples) {
+                sampleInBeat = 0
+                beatIndex = (beatIndex + 1) % beats
+            }
+        }
+        currentFrame += chunk.size
+    }
+
+    fun drainDueBeats(playbackHeadFrames: Long, onBeat: (Int) -> Unit) {
+        while (scheduled.isNotEmpty() && playbackHeadFrames > scheduled.first().frame) {
+            val due = scheduled.removeFirst()
+            onBeat(due.beatIndex)
+        }
+    }
+}
+
 class MetronomeEngine : MetronomeClock {
 
-    private val accentClick: ShortArray = ClickSynth.generateClick(
-        frequencyHz = 1200.0,
-        amplitude = 0.85
-    )
-    private val regularClick: ShortArray = ClickSynth.generateClick(
-        frequencyHz = 800.0,
-        amplitude = 0.60
-    )
-
-    private val running = AtomicBoolean(false)
+    private val keepThreadAlive = AtomicBoolean(false)
+    private val standbyRequested = AtomicBoolean(false)
+    private val playing = AtomicBoolean(false)
+    private val restartPending = AtomicBoolean(false)
+    private val beatCallbackRef = AtomicReference<((Int) -> Unit)?>(null)
 
     @Volatile
     private var currentBpm: Int = 120
@@ -65,14 +120,12 @@ class MetronomeEngine : MetronomeClock {
 
     @Synchronized
     override fun start(bpm: Int, beatsPerBar: Int, onBeat: (beatIndex: Int) -> Unit) {
-        stop()
         currentBpm = bpm.coerceIn(Song.MIN_BPM, Song.MAX_BPM)
         currentBeatsPerBar = beatsPerBar.coerceIn(1, 16)
-        running.set(true)
-
-        val thread = Thread({ runAudioLoop(onBeat) }, "BoardPM-Audio")
-        workerThread = thread
-        thread.start()
+        beatCallbackRef.set(onBeat)
+        restartPending.set(true)
+        playing.set(true)
+        ensureWorkerRunning()
     }
 
     override fun updateTempo(bpm: Int, beatsPerBar: Int) {
@@ -82,7 +135,45 @@ class MetronomeEngine : MetronomeClock {
 
     @Synchronized
     override fun stop() {
-        running.set(false)
+        playing.set(false)
+        restartPending.set(false)
+        beatCallbackRef.set(null)
+        if (!standbyRequested.get()) {
+            stopWorker()
+        }
+    }
+
+    @Synchronized
+    override fun setStandbyActive(active: Boolean) {
+        standbyRequested.set(active)
+        if (active) {
+            ensureWorkerRunning()
+        } else if (!playing.get()) {
+            stopWorker()
+        }
+    }
+
+    @Synchronized
+    override fun release() {
+        standbyRequested.set(false)
+        playing.set(false)
+        beatCallbackRef.set(null)
+        stopWorker()
+    }
+
+    private fun ensureWorkerRunning() {
+        val existing = workerThread
+        if (existing != null && existing.isAlive && keepThreadAlive.get()) {
+            return
+        }
+        keepThreadAlive.set(true)
+        val thread = Thread({ runAudioLoop() }, "BoardPM-Audio")
+        workerThread = thread
+        thread.start()
+    }
+
+    private fun stopWorker() {
+        keepThreadAlive.set(false)
         val thread = workerThread
         workerThread = null
         if (thread != null && thread !== Thread.currentThread()) {
@@ -95,34 +186,146 @@ class MetronomeEngine : MetronomeClock {
         }
     }
 
-    override fun release() {
-        stop()
-    }
-
-    private fun runAudioLoop(onBeat: (beatIndex: Int) -> Unit) {
+    private fun runAudioLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
 
+        // Match device native mixer rate so AudioFlinger grants the fast low-latency path.
+        val sampleRate = AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC)
+            .takeIf { it in 8_000..192_000 } ?: ClickSynth.DEFAULT_SAMPLE_RATE
+        val accentClick = ClickSynth.generateClick(
+            frequencyHz = 1200.0,
+            amplitude = 0.85,
+            sampleRate = sampleRate
+        )
+        val regularClick = ClickSynth.generateClick(
+            frequencyHz = 800.0,
+            amplitude = 0.60,
+            sampleRate = sampleRate
+        )
+        val chunkSamples = (sampleRate / 200).coerceAtLeast(128) // ~5 ms chunks
+        val chunk = ShortArray(chunkSamples)
+
+        while (keepThreadAlive.get() && (playing.get() || standbyRequested.get())) {
+            val audioTrack = createLowLatencyTrack(sampleRate) ?: run {
+                keepThreadAlive.set(false)
+                playing.set(false)
+                return
+            }
+
+            val timeline = BeatTimeline(sampleRate)
+            var writtenFrames = 0L
+
+            try {
+                audioTrack.play()
+                while (keepThreadAlive.get() && (playing.get() || standbyRequested.get())) {
+                    if (playing.get()) {
+                        if (restartPending.getAndSet(false)) {
+                            // Drop queued standby silence so beat 0 hits the Bluetooth/audio pipeline first.
+                            audioTrack.pause()
+                            audioTrack.flush()
+                            val baseHead = audioTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                            timeline.reset(baseHead)
+                            writtenFrames = baseHead
+
+                            timeline.fillChunk(
+                                chunk = chunk,
+                                bpm = currentBpm,
+                                beatsPerBar = currentBeatsPerBar,
+                                accentClick = accentClick,
+                                regularClick = regularClick
+                            )
+                            writtenFrames += chunk.size
+                            if (audioTrack.write(chunk, 0, chunk.size) < 0) break
+                            audioTrack.play()
+
+                            val headAfterStart = audioTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                            emitDueIfPlaying(timeline, headAfterStart)
+                            continue
+                        }
+
+                        timeline.fillChunk(
+                            chunk = chunk,
+                            bpm = currentBpm,
+                            beatsPerBar = currentBeatsPerBar,
+                            accentClick = accentClick,
+                            regularClick = regularClick
+                        )
+                        writtenFrames += chunk.size
+
+                        val headBefore = audioTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                        emitDueIfPlaying(timeline, headBefore)
+
+                        val written = audioTrack.write(chunk, 0, chunk.size)
+                        if (written < 0) {
+                            break // Output route may have changed; outer loop recreates the track.
+                        }
+
+                        val headAfter = audioTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                        emitDueIfPlaying(timeline, headAfter)
+                    } else {
+                        timeline.reset(writtenFrames)
+                        chunk.fill(0)
+                        val written = audioTrack.write(
+                            chunk,
+                            0,
+                            chunk.size,
+                            AudioTrack.WRITE_NON_BLOCKING
+                        )
+                        if (written < 0) break
+                        if (written > 0) {
+                            writtenFrames += written
+                            continue
+                        }
+                        // Buffer is full enough to keep A2DP awake; sleep 2 ms so PLAY reacts at once.
+                        try {
+                            Thread.sleep(2)
+                        } catch (_: InterruptedException) {
+                            if (!keepThreadAlive.get()) break
+                        }
+                    }
+                }
+            } finally {
+                try {
+                    audioTrack.pause()
+                    audioTrack.flush()
+                    audioTrack.stop()
+                } catch (_: IllegalStateException) {
+                    // Track may already be stopped.
+                }
+                audioTrack.release()
+            }
+        }
+    }
+
+    private fun emitDueIfPlaying(timeline: BeatTimeline, headFrames: Long) {
+        val callback = beatCallbackRef.get() ?: return
+        if (!playing.get()) return
+        timeline.drainDueBeats(headFrames) { beat ->
+            if (playing.get()) {
+                callback(beat)
+            }
+        }
+    }
+
+    private fun createLowLatencyTrack(sampleRate: Int): AudioTrack? {
         val minBufferBytes = AudioTrack.getMinBufferSize(
-            ClickSynth.SAMPLE_RATE,
+            sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
-        if (minBufferBytes <= 0) {
-            running.set(false)
-            return
-        }
+        if (minBufferBytes <= 0) return null
 
-        val audioTrack = AudioTrack.Builder()
+        val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(AudioAttributes.USAGE_GAME)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
             )
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(ClickSynth.SAMPLE_RATE)
+                    .setSampleRate(sampleRate)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
@@ -131,56 +334,10 @@ class MetronomeEngine : MetronomeClock {
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
 
-        if (audioTrack.state != AudioTrack.STATE_INITIALIZED) {
-            audioTrack.release()
-            running.set(false)
-            return
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            track.release()
+            return null
         }
-
-        // Write in 10 ms chunks so stop() and live BPM changes respond immediately.
-        val chunk = ShortArray(CHUNK_SAMPLES)
-        var beatIndex = 0
-        var sampleInBeat = 0
-
-        try {
-            audioTrack.play()
-            while (running.get()) {
-                val totalBeatSamples = ClickSynth.samplesPerBeat(currentBpm)
-                val beats = currentBeatsPerBar.coerceAtLeast(1)
-                if (beatIndex >= beats) {
-                    beatIndex = 0
-                }
-
-                for (i in chunk.indices) {
-                    if (sampleInBeat == 0) {
-                        onBeat(beatIndex)
-                    }
-                    val click = if (beatIndex == 0) accentClick else regularClick
-                    chunk[i] = if (sampleInBeat < click.size) click[sampleInBeat] else 0
-
-                    sampleInBeat++
-                    if (sampleInBeat >= totalBeatSamples) {
-                        sampleInBeat = 0
-                        beatIndex = (beatIndex + 1) % beats
-                    }
-                }
-
-                val written = audioTrack.write(chunk, 0, chunk.size)
-                if (written < 0) break
-            }
-        } finally {
-            try {
-                audioTrack.pause()
-                audioTrack.flush()
-                audioTrack.stop()
-            } catch (_: IllegalStateException) {
-                // Track may already be stopped.
-            }
-            audioTrack.release()
-        }
-    }
-
-    companion object {
-        private const val CHUNK_SAMPLES = 441 // 10 ms at 44.1 kHz
+        return track
     }
 }

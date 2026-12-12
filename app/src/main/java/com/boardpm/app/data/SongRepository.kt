@@ -1,5 +1,6 @@
 package com.boardpm.app.data
 
+import com.boardpm.app.model.Setlist
 import com.boardpm.app.model.Song
 import java.io.File
 import java.io.InputStream
@@ -10,6 +11,7 @@ data class NewSongInput(
     val album: String = "",
     val chords: String,
     val tonalidad: String = "",
+    val instrumento: String = "",
     val rhythm: String,
     val bpm: Int,
     val coverExtension: String? = null,
@@ -23,4 +25,9 @@ interface SongRepository {
     fun updateSong(song: Song, input: NewSongInput): Song
     fun deleteSong(song: Song)
     fun saveSongNotes(song: Song, content: String): File
+
+    fun loadSetlists(): List<Setlist>
+    fun createSetlist(name: String, songIds: List<String>): Setlist
+    fun updateSetlist(setlist: Setlist, name: String, songIds: List<String>): Setlist
+    fun deleteSetlist(setlist: Setlist)
 }

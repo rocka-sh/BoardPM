@@ -1,5 +1,6 @@
 package com.boardpm.app.data
 
+import com.boardpm.app.model.Setlist
 import com.boardpm.app.model.Song
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -9,7 +10,8 @@ import java.text.Normalizer
 
 class FileSongRepository(
     private val songsDir: File,
-    private val seedSamplesIfEmpty: Boolean = true
+    private val seedSamplesIfEmpty: Boolean = true,
+    private val setlistsDir: File = File(songsDir.parentFile ?: songsDir, "setlists")
 ) : SongRepository {
 
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
@@ -43,6 +45,7 @@ class FileSongRepository(
         val cleanAlbum = input.album.trim()
         val cleanChords = input.chords.trim()
         val cleanTonalidad = input.tonalidad.trim()
+        val cleanInstrumento = input.instrumento.trim()
         val cleanRhythm = input.rhythm.trim().ifBlank { "4/4" }
         val cleanBpm = input.bpm.coerceIn(Song.MIN_BPM, Song.MAX_BPM)
 
@@ -57,6 +60,7 @@ class FileSongRepository(
             album = cleanAlbum,
             chords = cleanChords,
             tonalidad = cleanTonalidad,
+            instrumento = cleanInstrumento,
             rhythm = cleanRhythm,
             bpm = cleanBpm
         )
@@ -71,6 +75,7 @@ class FileSongRepository(
             album = cleanAlbum,
             chords = cleanChords,
             tonalidad = cleanTonalidad,
+            instrumento = cleanInstrumento,
             rhythm = cleanRhythm,
             bpm = cleanBpm,
             directory = dir,
@@ -89,6 +94,7 @@ class FileSongRepository(
         val cleanAlbum = input.album.trim()
         val cleanChords = input.chords.trim()
         val cleanTonalidad = input.tonalidad.trim()
+        val cleanInstrumento = input.instrumento.trim()
         val cleanRhythm = input.rhythm.trim().ifBlank { "4/4" }
         val cleanBpm = input.bpm.coerceIn(Song.MIN_BPM, Song.MAX_BPM)
 
@@ -98,6 +104,7 @@ class FileSongRepository(
             album = cleanAlbum,
             chords = cleanChords,
             tonalidad = cleanTonalidad,
+            instrumento = cleanInstrumento,
             rhythm = cleanRhythm,
             bpm = cleanBpm
         )
@@ -129,6 +136,7 @@ class FileSongRepository(
             album = cleanAlbum,
             chords = cleanChords,
             tonalidad = cleanTonalidad,
+            instrumento = cleanInstrumento,
             rhythm = cleanRhythm,
             bpm = cleanBpm,
             coverFile = updatedCover
@@ -147,9 +155,67 @@ class FileSongRepository(
         }
         val targetFile = song.notesFile?.takeIf { it.isFile }
             ?: findNotesFile(song.directory)
-            ?: File(song.directory, LINEA_TXT_NAME)
+            ?: File(song.directory, LINEA_TNB_NAME)
         targetFile.writeText(content, Charsets.UTF_8)
         return targetFile
+    }
+
+    override fun loadSetlists(): List<Setlist> {
+        if (!setlistsDir.exists()) {
+            setlistsDir.mkdirs()
+        }
+        return setlistsDir.listFiles { file ->
+            file.isFile && file.extension.equals("json", ignoreCase = true)
+        }.orEmpty()
+            .sortedBy { it.name.lowercase() }
+            .mapNotNull { parseSetlistFile(it) }
+    }
+
+    override fun createSetlist(name: String, songIds: List<String>): Setlist {
+        if (!setlistsDir.exists()) {
+            setlistsDir.mkdirs()
+        }
+        val cleanName = name.trim().ifBlank { "Mi Setlist" }
+        val file = nextAvailableFile(setlistsDir, slugify(cleanName), "json")
+        val dto = SetlistJsonDto(name = cleanName, songIds = songIds)
+        file.writeText(gson.toJson(dto), Charsets.UTF_8)
+        return Setlist(
+            id = file.nameWithoutExtension,
+            name = cleanName,
+            songIds = songIds
+        )
+    }
+
+    override fun updateSetlist(setlist: Setlist, name: String, songIds: List<String>): Setlist {
+        if (!setlistsDir.exists()) {
+            setlistsDir.mkdirs()
+        }
+        val cleanName = name.trim().ifBlank { setlist.name }
+        val file = File(setlistsDir, "${setlist.id}.json")
+        val dto = SetlistJsonDto(name = cleanName, songIds = songIds)
+        file.writeText(gson.toJson(dto), Charsets.UTF_8)
+        return setlist.copy(name = cleanName, songIds = songIds)
+    }
+
+    override fun deleteSetlist(setlist: Setlist) {
+        val file = File(setlistsDir, "${setlist.id}.json")
+        if (file.exists() && !file.delete()) {
+            throw IOException("No se pudo eliminar el setlist: ${file.absolutePath}")
+        }
+    }
+
+    private fun parseSetlistFile(file: File): Setlist? {
+        val dto = try {
+            gson.fromJson(file.readText(Charsets.UTF_8), SetlistJsonDto::class.java)
+        } catch (_: Exception) {
+            return null
+        } ?: return null
+
+        return Setlist(
+            id = file.nameWithoutExtension,
+            name = dto.name?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension,
+            songIds = dto.songIds.orEmpty().filter { it.isNotBlank() }
+        )
     }
 
     private fun copyCoverIfProvided(dir: File, input: NewSongInput): File? {
@@ -181,6 +247,16 @@ class FileSongRepository(
         var suffix = 2
         while (candidate.exists()) {
             candidate = File(songsDir, "${baseSlug}_$suffix")
+            suffix++
+        }
+        return candidate
+    }
+
+    private fun nextAvailableFile(parentDir: File, baseSlug: String, extension: String): File {
+        var candidate = File(parentDir, "$baseSlug.$extension")
+        var suffix = 2
+        while (candidate.exists()) {
+            candidate = File(parentDir, "${baseSlug}_$suffix.$extension")
             suffix++
         }
         return candidate
@@ -218,6 +294,7 @@ class FileSongRepository(
             album = dto.album.orEmpty().trim(),
             chords = dto.chords.orEmpty().trim(),
             tonalidad = dto.tonalidad.orEmpty().trim(),
+            instrumento = (dto.instrumento ?: dto.instrument).orEmpty().trim(),
             rhythm = dto.rhythm?.takeIf { it.isNotBlank() }?.trim() ?: "4/4",
             bpm = (dto.bpm ?: 120).coerceIn(Song.MIN_BPM, Song.MAX_BPM),
             directory = dir,
@@ -236,12 +313,12 @@ class FileSongRepository(
     }
 
     private fun findNotesFile(dir: File): File? {
-        val textFiles = dir.listFiles { file ->
-            file.isFile && file.extension.equals("txt", ignoreCase = true)
+        val tnbFiles = dir.listFiles { file ->
+            file.isFile && file.extension.equals("tnb", ignoreCase = true)
         }.orEmpty()
-        if (textFiles.isEmpty()) return null
-        return textFiles.firstOrNull { it.nameWithoutExtension.equals("linea", ignoreCase = true) }
-            ?: textFiles.sortedBy { it.name.lowercase() }.first()
+        if (tnbFiles.isEmpty()) return null
+        return tnbFiles.firstOrNull { it.nameWithoutExtension.equals("linea", ignoreCase = true) }
+            ?: tnbFiles.sortedBy { it.name.lowercase() }.first()
     }
 
     private fun seedSampleSongs() {
@@ -254,23 +331,25 @@ class FileSongRepository(
                     album = "Ensayos Vol. 1",
                     chords = "Am - F - C - G",
                     tonalidad = "Am",
+                    instrumento = "guitar",
                     rhythm = "4/4",
                     bpm = 120
                 ),
                 """
-                |Ejemplo Rock - 4/4 @ 120 BPM
-                |Progresión: Am - F - C - G
+                |// Notebook .tnb de ejemplo (guitarra 4/4 heredado del JSON)
+                |# Intro y Acordes
+                |Progresión principal: **Am - F - C - G**
                 |
-                |[Intro / Riff]
-                |e|---------------------------------|
-                |B|---------------------------------|
-                |G|-----2-------2-------0-------0---|
-                |D|---2---2---3---3---2---2---0---0-|
-                |A|-0---------------3---------------|
-                |E|---------1---------------3-------|
+                |${'$'}intro@tabs{
+                |  [E0, A0, D2, (E0, A2, D2)],
+                |  [A3~, Ax, D2, -]
+                |}
                 |
-                |[Estructura]
-                |Intro x2 -> Verso x4 -> Coro x4 -> Fin en Am
+                |# Partitura (Clave de Sol)
+                |${'$'}melodia@part(4/4){ [E4, G4, A4, C5] }
+                |
+                |Repetimos la intro:
+                |${'$'}intro
                 """.trimMargin()
             ),
             Triple(
@@ -281,17 +360,20 @@ class FileSongRepository(
                     album = "",
                     chords = "Em - C - G - D",
                     tonalidad = "Em",
+                    instrumento = "bass",
                     rhythm = "3/4",
                     bpm = 96
                 ),
                 """
-                |Ejemplo Vals - 3/4 @ 96 BPM
-                |Progresión: Em - C - G - D
+                |#!bass(3/4)
+                |// Bajo en 3/4 con clave de Fa por defecto
+                |# Base de bajo
+                |${'$'}base@tabs{ [E0, A3, G0], [D0, -, A2~] }
                 |
-                |[Patrón 3/4]
-                |1 (bajo) - 2 (rasgueo) - 3 (rasgueo)
+                |${'$'}notas@part{ [E2, C3, G2] }
                 |
-                |Em | C | G | D |
+                |Vuelta 2:
+                |${'$'}base
                 """.trimMargin()
             )
         )
@@ -300,7 +382,7 @@ class FileSongRepository(
             val dir = File(songsDir, folderName)
             if (dir.mkdirs() || dir.isDirectory) {
                 File(dir, SONG_JSON_NAME).writeText(gson.toJson(dto), Charsets.UTF_8)
-                File(dir, LINEA_TXT_NAME).writeText(sampleNotes, Charsets.UTF_8)
+                File(dir, LINEA_TNB_NAME).writeText(sampleNotes, Charsets.UTF_8)
             }
         }
     }
@@ -311,13 +393,20 @@ class FileSongRepository(
         val album: String? = null,
         val chords: String? = null,
         val tonalidad: String? = null,
+        val instrumento: String? = null,
+        val instrument: String? = null,
         val rhythm: String? = null,
         val bpm: Int? = null
     )
 
+    internal data class SetlistJsonDto(
+        val name: String? = null,
+        val songIds: List<String>? = null
+    )
+
     companion object {
         const val SONG_JSON_NAME = "song.json"
-        const val LINEA_TXT_NAME = "linea.txt"
+        const val LINEA_TNB_NAME = "linea.tnb"
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
     }
 }

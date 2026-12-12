@@ -90,6 +90,7 @@ fun AddSongDialog(
     var album by remember(initialSong?.id) { mutableStateOf(initialSong?.album.orEmpty()) }
     var chords by remember(initialSong?.id) { mutableStateOf(initialSong?.chords.orEmpty()) }
     var tonalidad by remember(initialSong?.id) { mutableStateOf(initialSong?.tonalidad.orEmpty()) }
+    var instrumento by remember(initialSong?.id) { mutableStateOf(initialSong?.instrumento.orEmpty()) }
     var rhythm by remember(initialSong?.id) { mutableStateOf(initialSong?.rhythm ?: "4/4") }
     var bpmText by remember(initialSong?.id) { mutableStateOf((initialSong?.bpm ?: 120).toString()) }
     var selectedImageUri by remember(initialSong?.id) { mutableStateOf<Uri?>(null) }
@@ -373,6 +374,15 @@ fun AddSongDialog(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            EditorField(
+                label = "Instrumento",
+                value = instrumento,
+                onValueChange = { instrumento = it },
+                placeholder = "Ej: guitar, bass, bass5"
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -538,6 +548,7 @@ fun AddSongDialog(
                                 album = album.trim(),
                                 chords = chords.trim(),
                                 tonalidad = tonalidad.trim(),
+                                instrumento = instrumento.trim(),
                                 rhythm = trimmedRhythm,
                                 bpm = parsedBpm,
                                 coverExtension = ext,
