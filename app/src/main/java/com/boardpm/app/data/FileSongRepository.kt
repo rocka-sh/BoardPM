@@ -25,8 +25,12 @@ class FileSongRepository(
         }
 
         val existingDirs = songsDir.listFiles { file -> file.isDirectory }.orEmpty()
-        if (existingDirs.isEmpty() && seedSamplesIfEmpty) {
-            seedSampleSongs()
+        if (seedSamplesIfEmpty) {
+            if (existingDirs.isEmpty()) {
+                seedSampleSongs()
+            } else {
+                ensureShowcaseTnbInSampleDir()
+            }
         }
 
         return songsDir.listFiles { file -> file.isDirectory }
@@ -390,6 +394,17 @@ class FileSongRepository(
         if (dir.mkdirs() || dir.isDirectory) {
             File(dir, SONG_JSON_NAME).writeText(gson.toJson(dto), Charsets.UTF_8)
             File(dir, LINEA_TNB_NAME).writeText(showcaseTnb, Charsets.UTF_8)
+        }
+    }
+
+    private fun ensureShowcaseTnbInSampleDir() {
+        val sampleDir = File(songsDir, "01_ejemplo_rock")
+        if (!sampleDir.isDirectory) return
+        val hasNonEmptyTnb = sampleDir.listFiles { f ->
+            f.isFile && f.extension.equals("tnb", ignoreCase = true) && f.readText(Charsets.UTF_8).isNotBlank()
+        }.orEmpty().isNotEmpty()
+        if (!hasNonEmptyTnb) {
+            seedSampleSongs()
         }
     }
 

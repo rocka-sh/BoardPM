@@ -52,12 +52,16 @@ fun TnbNotebookView(
 ) {
     var activeAudioPath by remember { mutableStateOf<String?>(null) }
     var audioError by remember { mutableStateOf<String?>(null) }
-    val mediaPlayer = remember { MediaPlayer() }
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
     DisposableEffect(songDirectory.absolutePath) {
         onDispose {
-            runCatching { if (mediaPlayer.isPlaying) mediaPlayer.stop() }
-            runCatching { mediaPlayer.release() }
+            val player = mediaPlayer
+            if (player != null) {
+                runCatching { if (player.isPlaying) player.stop() }
+                runCatching { player.release() }
+                mediaPlayer = null
+            }
         }
     }
 
@@ -68,20 +72,21 @@ fun TnbNotebookView(
             return
         }
         audioError = null
+        val player = mediaPlayer ?: MediaPlayer().also { mediaPlayer = it }
         if (activeAudioPath == relativePath) {
             runCatching {
-                if (mediaPlayer.isPlaying) mediaPlayer.stop()
-                mediaPlayer.reset()
+                if (player.isPlaying) player.stop()
+                player.reset()
             }
             activeAudioPath = null
         } else {
             runCatching {
-                if (mediaPlayer.isPlaying) mediaPlayer.stop()
-                mediaPlayer.reset()
-                mediaPlayer.setDataSource(file.absolutePath)
-                mediaPlayer.setOnCompletionListener { activeAudioPath = null }
-                mediaPlayer.prepare()
-                mediaPlayer.start()
+                if (player.isPlaying) player.stop()
+                player.reset()
+                player.setDataSource(file.absolutePath)
+                player.setOnCompletionListener { activeAudioPath = null }
+                player.prepare()
+                player.start()
                 activeAudioPath = relativePath
             }.onFailure { err ->
                 activeAudioPath = null

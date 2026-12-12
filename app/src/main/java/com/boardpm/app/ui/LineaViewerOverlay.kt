@@ -259,7 +259,7 @@ fun LineaViewerOverlay(
             ) {
                 if (draftText.isEmpty()) {
                     Text(
-                        text = "#!guitar(4/4)\n\$intro@tabs{ [E0, A2, (E0, A2, D2), -] }",
+                        text = "Escribe aquí tu cuaderno .tnb...",
                         color = OverlayMuted,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 14.sp
@@ -278,7 +278,7 @@ fun LineaViewerOverlay(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-        } else if (parsedDocument != null) {
+        } else if (parsedDocument != null && parsedDocument.blocks.isNotEmpty()) {
             TnbNotebookView(
                 document = parsedDocument,
                 songDirectory = song.directory,
@@ -294,8 +294,13 @@ fun LineaViewerOverlay(
                     .padding(16.dp),
                 contentAlignment = Alignment.TopStart
             ) {
+                val emptyMessage = if (tnbFile != null && savedContent.isNullOrBlank()) {
+                    "El archivo ${tnbFile.name} está vacío.\n\nToca el ícono ✎ arriba para agregar texto, tablaturas o partituras."
+                } else {
+                    "No se encontró ningún archivo .tnb en esta canción.\n\nToca el ícono ✎ arriba para crear linea.tnb ahora, o coloca un .tnb en:\n${song.directory.absolutePath}"
+                }
                 Text(
-                    text = "No se encontró ningún archivo .tnb en esta canción.\n\nToca el ícono ✎ arriba para crear linea.tnb ahora, o coloca un .tnb en:\n${song.directory.absolutePath}",
+                    text = emptyMessage,
                     color = OverlayMuted,
                     fontSize = 14.sp,
                     lineHeight = 20.sp

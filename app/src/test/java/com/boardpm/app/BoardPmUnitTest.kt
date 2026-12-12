@@ -94,6 +94,24 @@ class BoardPmUnitTest {
     }
 
     @Test
+    fun repositoryUpgradesEmptyEjemploRockTnbWithoutOverwritingCustomTnb() {
+        val root = tempFolder.newFolder("songs_upgrade")
+        val sampleDir = File(root, "01_ejemplo_rock").apply { mkdirs() }
+        File(sampleDir, "song.json").writeText(
+            """{"name":"Ejemplo Rock","artist":"Demo Band","chords":"E - G - A - B","rhythm":"4/4","bpm":120}"""
+        )
+        val emptyTnb = File(sampleDir, "linea.tnb").apply { writeText("   ") }
+
+        val upgraded = FileSongRepository(root).loadSongs().single()
+        assertEquals("linea.tnb", upgraded.notesFile?.name)
+        assertTrue(emptyTnb.readText().contains("@part"))
+
+        emptyTnb.writeText("\$custom@tabs{ [E0, A2] }")
+        val preserved = FileSongRepository(root).loadSongs().single()
+        assertEquals("\$custom@tabs{ [E0, A2] }", preserved.notesFile?.readText())
+    }
+
+    @Test
     fun viewModelAdjustsBpmInRamOnlyAndControlsClock() {
         val root = tempFolder.newFolder("songs_vm")
         val songDir = File(root, "01_track").apply { mkdirs() }
